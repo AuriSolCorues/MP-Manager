@@ -3632,6 +3632,17 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="jasm_annotations_note">Scalar values only. Use quotes for String, type(descriptor) for class literals, \'x\' or \'\\uxxxx\' for char. Arrays, enums and nested annotations stay read-only.</string>
     <string name="jasm_annotations_saved">Annotation saved. Structural backup kept as .bak.</string>
     <string name="jasm_annotations_save_failed">Annotation not saved: %1$s</string>
+    <string name="rive_viewer_title">Rive animation</string>
+    <string name="rive_play">Play</string>
+    <string name="rive_pause">Pause</string>
+    <string name="rive_restart">Restart</string>
+    <string name="rive_artboard">Artboard</string>
+    <string name="rive_animation">Animation</string>
+    <string name="rive_state_machine_label">State machine · %1$s</string>
+    <string name="rive_animation_label">Animation · %1$s</string>
+    <string name="rive_no_content">This Rive file has no animations or state machines.</string>
+    <string name="rive_not_rive">This is not a Rive animation file.</string>
+    <string name="rive_failed">Cannot open Rive animation: %1$s</string>
     <string name="hardening_title">Harden APK</string>
     <string name="hardening_intro">Writes a hardened copy next to the original. The source APK is not modified. Unchecked rules are left as they are.</string>
     <string name="hardening_rule_debuggable">Drop android:debuggable when it is true</string>
