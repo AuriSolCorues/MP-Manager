@@ -72,7 +72,10 @@
 块设备：%3$s
 目标节点：%4$s
 大小：%5$s
-类型：%6$s</string>
+插槽：%6$s
+类型：%7$s
+
+%8$s</string>
     <string name="partition_discovery_failed">无法发现分区：%1$s</string>
     <string name="partition_flash_failed">无法准备刷写：%1$s</string>
     <string name="partition_flash_result">已刷写 %2$d 个分区中的 %1$d 个。</string>

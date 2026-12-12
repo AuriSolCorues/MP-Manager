@@ -3484,7 +3484,7 @@ Layout Inspector
     <string name="nine_patch_edit_regions">编辑拉伸区域</string>
     <string name="nine_patch_edit_image">裁剪 / 调整图像</string>
     <string name="nine_patch_hint">点击图像可添加拉伸线；点击线条附近可将其移除。图像获得焦点后，方向键可移动线条，回车键可切换线条，Delete 键可移除最近的线条。</string>
-    <string name="nine_patch_canvas_description">九宫格画布，%1$s 轴。X 分隔数：%2$d，Y 分隔数：%3$d。方向键移动编辑线，回车键添加或移除线条，Delete 键移除最近的线条。</string>
+    <string name="nine_patch_canvas_description">九宫格画布，%1$s 轴。X 分隔数：%2$d，Y 分隔数：%3$d。内容边距左 %4$d、上 %5$d、右 %6$d、下 %7$d。方向键移动编辑线，回车键添加或移除线条，Delete 键移除最近的线条。</string>
     <string name="nine_patch_axis_x">X 方向拉伸</string>
     <string name="nine_patch_axis_y">Y 方向拉伸</string>
     <string name="nine_patch_summary">X 分隔数：%1$d · Y 分隔数：%2$d</string>
