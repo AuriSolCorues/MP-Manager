@@ -41,6 +41,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.content.FileProvider;
 import androidx.core.view.WindowCompat;
 import androidx.preference.PreferenceManager;
@@ -93,6 +94,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -101,6 +103,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import net.lingala.zip4j.ZipFile;
 import net.lingala.zip4j.model.FileHeader;
@@ -114,6 +118,7 @@ import io.github.abdurazaaqmohammed.ui.main.AppRecyclerViewAdapter;
 import io.github.abdurazaaqmohammed.ui.main.ExtractOptionAdapter;
 import io.github.abdurazaaqmohammed.util.text.CompareUtils;
 import io.github.abdurazaaqmohammed.util.io.FileUtils;
+import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.utils.LegacyUtils;
 import io.github.abdurazaaqmohammed.util.text.PackageGuards;
 import io.github.abdurazaaqmohammed.util.text.ShellQuote;
@@ -148,6 +153,7 @@ public class APKExtractorActivity extends BaseActivity {
     private List<AppInfo> systemAppInfoList;
     private boolean showLaunchActivities;
     private boolean loadingApps;
+    private volatile ProgressManager activeBatchProgress;
 
     public static File getAppFolder() {
         final File appFolder = new File(new File(Environment.getExternalStorageDirectory(), "MP Manager"), "Extracted APKs");
@@ -1259,18 +1265,65 @@ public class APKExtractorActivity extends BaseActivity {
 
         String path = appFolder.getPath();
         boolean singleItem = itemsToProcess.size() == 1;
-        ProgressManager pm = new ProgressManager(this, true).show();
         switch (whichAction) {
-            case 0:
-                for (int i = 0, itemsToProcessSize = itemsToProcess.size(); i < itemsToProcessSize; i++) {
-                    int integer = itemsToProcess.get(i);
-                    extract(integer, antisplit, i == itemsToProcessSize-1);
+            case 0: {
+                final int total = itemsToProcess.size();
+                if (total == 0) break;
+                errorOccurred = false;
+                final AppRecyclerViewAdapter a = adapter;
+                ProgressManager batch = new ProgressManager(this, true);
+                batch.setOperation(R.string.extract_apks);
+                batch.setTotal(total);
+                batch.setProgress(0, total);
+                batch.setControllable(true);
+                batch.setConfirmCancel(false);
+                batch.show();
+                activeBatchProgress = batch;
+                FileUtils.TransferListener listener = batch.listener();
+                AtomicInteger done = new AtomicInteger();
+                AtomicInteger remaining = new AtomicInteger(total);
+                AtomicInteger failures = new AtomicInteger();
+                AtomicReference<Exception> firstError = new AtomicReference<>();
+                AtomicReference<File> singleOutput = new AtomicReference<>();
+                List<File> toAutoSign = Collections.synchronizedList(new ArrayList<>());
+                final Set<String> reservedOutputs = new HashSet<>();
+                boolean autoSignEnabled = signApk
+                        && PreferenceManager.getDefaultSharedPreferences(this).getBoolean("autosign", true);
+                final String batchPath = path;
+                final boolean batchSingle = singleItem;
+                for (int i = 0; i < total; i++) {
+                    final AppInfo ai = a.filteredAppInfoList.get(itemsToProcess.get(i));
+                    AppExecutors.io().execute(() -> {
+                        try {
+                            batch.control().checkpoint();
+                            batch.setText(ai.name);
+                            File target = new File(appFolder, buildExtractFileName(ai, antisplit));
+                            File extracted = doExtract(ai, antisplit, target, listener, null, reservedOutputs);
+                            singleOutput.compareAndSet(null, extracted);
+                            if (LegacyUtils.aboveSdk20 && ai.isSplit && antisplit && autoSignEnabled) {
+                                toAutoSign.add(extracted);
+                            }
+                        } catch (TransferCancelledException ignored) {
+                        } catch (Exception e) {
+                            failures.incrementAndGet();
+                            firstError.compareAndSet(null, e);
+                        } finally {
+                            batch.setProgress(done.incrementAndGet(), total);
+                            if (remaining.decrementAndGet() == 0) {
+                                AppExecutors.runOnUiIfAlive(APKExtractorActivity.this, () ->
+                                        finishBatchExtract(batch, total, batchSingle, batchPath,
+                                                singleOutput.get(), toAutoSign, failures.get(), firstError.get()));
+                            }
+                        }
+                    });
                 }
                 break;
+            }
             case 1:
                 share(antisplit, itemsToProcess);
                 break;
-            case 2:
+            case 2: {
+                ProgressManager pm = new ProgressManager(this, true).show();
                 AppExecutors.io().execute(() -> {
                     String thing = "resources.arsc";
                     for (int i = 0, itemsToProcessSize = itemsToProcess.size(); i < itemsToProcessSize; i++) {
@@ -1291,8 +1344,10 @@ public class APKExtractorActivity extends BaseActivity {
                     }
                 });
                 break;
+            }
 
-            case 3:
+            case 3: {
+                ProgressManager pm = new ProgressManager(this, true).show();
                 AppExecutors.io().execute(() -> {
                     final String classes = "classes", dex = ".dex";
                     ZipParameters zp = MergeUtil.newPreferredZipParameters(APKExtractorActivity.this);
@@ -1320,8 +1375,10 @@ public class APKExtractorActivity extends BaseActivity {
                     }
                 });
                 break;
+            }
 
-            case 4:
+            case 4: {
+                ProgressManager pm = new ProgressManager(this, true).show();
                 AppExecutors.io().execute(() -> {
                     String am = "AndroidManifest.xml";
                     int itemsToProcessSize = itemsToProcess.size();
@@ -1343,8 +1400,10 @@ public class APKExtractorActivity extends BaseActivity {
                     }
                 });
                 break;
+            }
 
-            case 5:
+            case 5: {
+                ProgressManager pm = new ProgressManager(this, true).show();
                 AppExecutors.io().execute(() -> {
                     for (int integer : itemsToProcess) {
                         AppInfo ai = adapter.filteredAppInfoList.get(integer);
@@ -1362,8 +1421,10 @@ public class APKExtractorActivity extends BaseActivity {
                     AppExecutors.runOnUiIfAlive(this, showFinishedDialog(path, pm));
                 });
                 break;
+            }
 
-            case 6:
+            case 6: {
+                ProgressManager pm = new ProgressManager(this, true).show();
                 AppExecutors.io().execute(() -> {
                     APKLogger logger = pm.getLogger();
                     for (int integer : itemsToProcess) {
@@ -1392,8 +1453,10 @@ public class APKExtractorActivity extends BaseActivity {
                     AppExecutors.runOnUiIfAlive(this, showFinishedDialog(path, pm));
                 });
                 break;
+            }
 
-            case 7:
+            case 7: {
+                ProgressManager pm = new ProgressManager(this, true).show();
                 AppExecutors.io().execute(() -> {
                     PackageManager pmgr = getPackageManager();
                     for (int integer : itemsToProcess) {
@@ -1415,34 +1478,92 @@ public class APKExtractorActivity extends BaseActivity {
                     AppExecutors.runOnUiIfAlive(this, showFinishedDialog(path, pm));
                 });
                 break;
+            }
             case 8:
-                pm.dismiss();
                 confirmBatchUninstall(batchTargets(adapter, itemsToProcess));
                 break;
             case 9:
-                pm.dismiss();
                 confirmElevatedBatch(R.string.clear_app_data, R.string.batch_clear_data,
                         batchTargets(adapter, itemsToProcess),
                         pkg -> elevatedExec("pm clear", pkg, true));
                 break;
             case 10:
-                pm.dismiss();
                 confirmElevatedBatch(R.string.force_stop, R.string.batch_force_stop,
                         batchTargets(adapter, itemsToProcess),
                         pkg -> elevatedExec("am force-stop", pkg, true));
                 break;
             case 11:
-                pm.dismiss();
                 confirmElevatedBatch(R.string.enable_app, R.string.batch_enable,
                         batchTargets(adapter, itemsToProcess),
                         pkg -> elevatedExec("pm enable", pkg, false));
                 break;
             case 12:
-                pm.dismiss();
                 confirmElevatedBatch(R.string.disable_app, R.string.batch_disable,
                         batchTargets(adapter, itemsToProcess),
                         pkg -> elevatedExec("pm disable-user --user 0", pkg, true));
                 break;
+        }
+    }
+
+    private void finishBatchExtract(ProgressManager batch, int total, boolean batchSingle,
+                                    String batchPath, File singleOutput, List<File> toAutoSign,
+                                    int failed, Exception firstError) {
+        if (activeBatchProgress == batch) {
+            activeBatchProgress = null;
+        }
+        batch.dismiss();
+        if (batch.control().isCancelled() && failed == 0) {
+            Extensions.showMessage(this, getString(R.string.cancelled));
+            return;
+        }
+        if (toAutoSign.isEmpty()) {
+            if (failed > 0) new ErrorUtil(this).showError(firstError);
+            else showBatchExtractDone(total, batchSingle, batchPath, singleOutput);
+            return;
+        }
+        final boolean hasFailures = failed > 0;
+        List<File> targets = new ArrayList<>(toAutoSign);
+        SignWrapper.requireAuth(this, sw -> {
+            ProgressManager signPm = new ProgressManager(this, true);
+            signPm.setTotal(targets.size());
+            signPm.setProgress(0, targets.size());
+            signPm.setText(getString(R.string.signing, targets.get(0).getName()));
+            signPm.show();
+            activeBatchProgress = signPm;
+            AppExecutors.io().execute(() -> {
+                Exception signErr = null;
+                try {
+                    for (int idx = 0; idx < targets.size(); idx++) {
+                        File target = targets.get(idx);
+                        signPm.setText(getString(R.string.signing, target.getName()));
+                        sw.signApk(target);
+                        signPm.setProgress(idx + 1, targets.size());
+                    }
+                } catch (Exception e) {
+                    signErr = e;
+                } finally {
+                    if (activeBatchProgress == signPm) {
+                        activeBatchProgress = null;
+                    }
+                    signPm.dismiss();
+                }
+                if (signErr != null) {
+                    new ErrorUtil(this).showError(signErr);
+                } else if (hasFailures) {
+                    new ErrorUtil(this).showError(firstError);
+                } else {
+                    AppExecutors.runOnUiIfAlive(this, () -> showBatchExtractDone(total, batchSingle, batchPath, singleOutput));
+                }
+            });
+        });
+    }
+
+    private void showBatchExtractDone(int total, boolean batchSingle, String batchPath, File singleOutput) {
+        if (batchSingle) {
+            String outPath = singleOutput != null ? singleOutput.getPath() : batchPath;
+            showFinishedDialog(outPath, null).run();
+        } else {
+            Extensions.showMessage(this, getString(R.string.batch_done_x, total));
         }
     }
 
@@ -1518,70 +1639,136 @@ public class APKExtractorActivity extends BaseActivity {
         performExtract(ai, antisplit, showFinishedDialog);
     }
 
-    private void performExtract(AppInfo ai, boolean antisplit, boolean showFinishedDialog) {
-        final String pkgName = ai.packageName;
-        StringBuilder fileName = new StringBuilder(saveWithPkgName ? pkgName : ai.name).append(' ').append('v').append(ai.versionName);
-        fileName.append(".apk");
+    private String buildExtractFileName(AppInfo ai, boolean antisplit) {
+        StringBuilder fileName = new StringBuilder(saveWithPkgName ? ai.packageName : ai.name)
+                .append(' ').append('v').append(ai.versionName).append(".apk");
         if (LegacyUtils.aboveSdk20 && ai.isSplit && !antisplit) fileName.append('s');
-        String fileNameString = fileName.toString();
+        return fileName.toString();
+    }
+
+    private static File reserveUnusedFile(File desired, @Nullable Set<String> reserved) {
+        if (reserved == null) return FileUtils.getUnusedFile(desired);
+        synchronized (reserved) {
+            File candidate = FileUtils.getUnusedFile(desired);
+            String desiredName = desired.getName();
+            int dot = desiredName.lastIndexOf('.');
+            String stem = (dot > 0 ? desiredName.substring(0, dot) : desiredName)
+                    .replaceFirst("_\\d+$", "");
+            String ext = dot > 0 ? desiredName.substring(dot) : "";
+            int n = 1;
+            while (candidate.exists() || !reserved.add(candidate.getAbsolutePath())) {
+                candidate = new File(desired.getParentFile(), stem + "_" + (n++) + ext);
+            }
+            return candidate;
+        }
+    }
+
+    /**
+     * Synchronous extraction core shared by single-item extract and parallel batch extract.
+     */
+    private File doExtract(AppInfo ai, boolean antisplit, File output,
+                           FileUtils.TransferListener listener, APKLogger logger) throws Exception {
+        return doExtract(ai, antisplit, output, listener, logger, null);
+    }
+
+    private File doExtract(AppInfo ai, boolean antisplit, File output,
+                           FileUtils.TransferListener listener, APKLogger logger,
+                           @Nullable Set<String> reservedOutputs) throws Exception {
+        File baseApk = new File(ai.filePath);
+        File apkDirectory = baseApk.getParentFile();
+        boolean split = LegacyUtils.aboveSdk20 && ai.isSplit;
+        File finalOutput;
+        if (split && antisplit) {
+            if (apkDirectory == null) throw new IOException("Cannot access APK directory");
+            try (ApkBundle bundle = new ApkBundle()) {
+                if (listener != null) listener.checkpoint();
+                bundle.loadApkDirectory(apkDirectory, false);
+                MergeUtil.applyPreferredCompression(bundle, APKExtractorActivity.this);
+                if (logger != null) bundle.setAPKLogger(logger);
+                try {
+                    finalOutput = reserveUnusedFile(output, reservedOutputs);
+                    File merged = MergeUtil.mergeBundle(bundle, APKExtractorActivity.this);
+                    if (!merged.equals(finalOutput) && !merged.renameTo(finalOutput)) {
+                        try {
+                            FileUtils.copyFile(merged, finalOutput, listener);
+                        } catch (Exception e) {
+                            finalOutput.delete();
+                            throw e;
+                        } finally {
+                            merged.delete();
+                        }
+                    }
+                } finally {
+                    if (logger != null) logger.close();
+                }
+            }
+        } else {
+            finalOutput = reserveUnusedFile(output, reservedOutputs);
+            if (split) {
+                try (ZipFile zf = new ZipFile(finalOutput)) {
+                    ZipParameters zp = MergeUtil.newPreferredZipParameters(APKExtractorActivity.this);
+                    File[] apkFiles = apkDirectory != null ? apkDirectory.listFiles() : null;
+                    if (apkFiles == null) throw new IOException("Cannot list " + apkDirectory);
+                    for (File f : apkFiles) {
+                        String name = f.getName();
+                        if (f.isFile() && name.endsWith(".apk")) {
+                            if (listener != null) listener.checkpoint();
+                            zf.addFile(f, zp);
+                        }
+                    }
+                } catch (Exception e) {
+                    finalOutput.delete();
+                    throw e;
+                }
+            } else {
+                if (listener != null) listener.checkpoint();
+                try {
+                    FileUtils.copyFile(baseApk, finalOutput, listener);
+                } catch (Exception e) {
+                    finalOutput.delete();
+                    throw e;
+                }
+            }
+        }
+        return finalOutput;
+    }
+
+    private void performExtract(AppInfo ai, boolean antisplit, boolean showFinishedDialog) {
+        String fileNameString = buildExtractFileName(ai, antisplit);
         File output = new File(getAppFolder(this), fileNameString);
 
         ProgressManager pm = new ProgressManager(this, true).show();
+        pm.setText(rss.getString(R.string.extracting, fileNameString));
 
         AppExecutors.io().execute(() -> {
             try {
-                File baseApk = new File(ai.filePath);
-                File apkDirectory = baseApk.getParentFile();
-                boolean split = LegacyUtils.aboveSdk20 && ai.isSplit;
-                File finalOutput;
-                if (split && antisplit) try (ApkBundle bundle = new ApkBundle()) {
-                    bundle.loadApkDirectory(apkDirectory, false);
-                    MergeUtil.applyPreferredCompression(bundle, APKExtractorActivity.this);
-                    APKLogger logger = pm.getLogger();
-                    try {
-                        bundle.setAPKLogger(logger);
-                        finalOutput = FileUtils.getUnusedFile(output);
-                        MergeUtil.mergeBundle(bundle, APKExtractorActivity.this).renameTo(finalOutput);
-                    } finally {
-                        logger.close();
-                    }
-                }
-                else {
-                    finalOutput = FileUtils.getUnusedFile(output);
-                    if (split) try (ZipFile zf = new ZipFile(finalOutput)) {
-                        ZipParameters zp = MergeUtil.newPreferredZipParameters(APKExtractorActivity.this);
-                        File[] apkFiles = apkDirectory.listFiles();
-                        if (apkFiles == null) throw new IOException("Cannot list " + apkDirectory);
-                        for (File f : apkFiles) {
-                            String name = f.getName();
-                            if (f.isFile() && name.endsWith(".apk")) {
-                                pm.setText(rss.getString(R.string.adding_to, name, fileNameString));
-                                zf.addFile(f, zp);
-                            }
-                        }
-                    }
-                    else {
-                        pm.setText(rss.getString(R.string.extracting, fileNameString));
-                        try (OutputStream os = FileUtils.getOutputStream(finalOutput)) {
-                            FileUtils.copyFile(baseApk, os);
-                        }
-                    }
-                }
+                File finalOutput = doExtract(ai, antisplit, output, null,
+                        (LegacyUtils.aboveSdk20 && ai.isSplit && antisplit) ? pm.getLogger() : null);
                 pm.dismiss();
+                boolean split = LegacyUtils.aboveSdk20 && ai.isSplit;
                 if (split && antisplit && signApk && PreferenceManager.getDefaultSharedPreferences(this).getBoolean("autosign", true)) {
                     File toSign = finalOutput;
                     AppExecutors.runOnUiIfAlive(this, () -> SignWrapper.requireAuth(this, sw -> {
                         ProgressManager signPm = new ProgressManager(this, true);
                         signPm.setText(getString(R.string.signing, toSign.getName()));
                         signPm.show();
+                        activeBatchProgress = signPm;
                         AppExecutors.io().execute(() -> {
+                            Exception signErr = null;
                             try {
                                 sw.signApk(toSign);
-                                signPm.dismiss();
-                                if (showFinishedDialog) AppExecutors.runOnUiIfAlive(this, showFinishedDialog(toSign.getPath(), null));
                             } catch (Exception e) {
+                                signErr = e;
+                            } finally {
+                                if (activeBatchProgress == signPm) {
+                                    activeBatchProgress = null;
+                                }
                                 signPm.dismiss();
-                                new ErrorUtil(this).showError(e);
+                            }
+                            if (signErr != null) {
+                                new ErrorUtil(this).showError(signErr);
+                            } else if (showFinishedDialog) {
+                                AppExecutors.runOnUiIfAlive(this, showFinishedDialog(toSign.getPath(), null));
                             }
                         });
                     }));
@@ -1797,6 +1984,16 @@ public class APKExtractorActivity extends BaseActivity {
                 .putString("lang", lang);
         e.apply();
         super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        ProgressManager batch = activeBatchProgress;
+        activeBatchProgress = null;
+        if (batch != null) {
+            batch.dismiss();
+        }
+        super.onDestroy();
     }
 
     private AppRecyclerViewAdapter getCurrentAdapter() {
