@@ -4,14 +4,14 @@
     <string name="axml_replace_no_target">Open an archive first</string>
     <string name="axml_replace_target">Archive: %1$s</string>
     <string name="axml_replace_mode">Replace mode</string>
-    <string name="axml_replace_mode_text">Whole document</string>
-    <string name="axml_replace_mode_string">Attribute values</string>
+    <string name="axml_replace_mode_text">Pool strings</string>
+    <string name="axml_replace_mode_string">Whole pool strings</string>
     <string name="axml_replace_mode_res_id">Resource IDs</string>
     <string name="axml_replace_mode_color">Colors</string>
-    <string name="axml_replace_mode_text_help">Raw find and replace over the decoded XML text, including text nodes.</string>
-    <string name="axml_replace_mode_string_help">Matches whole attribute values only; markup and text nodes stay untouched.</string>
-    <string name="axml_replace_mode_res_id_help">Matches numeric IDs such as 0x7f010001 and rewrites them, keeping the @ or ? prefix.</string>
-    <string name="axml_replace_mode_color_help">Matches colors numerically; #RGB, #ARGB, #RRGGBB and #AARRGGBB are compared by value.</string>
+    <string name="axml_replace_mode_text_help">Searches and replaces inside every string in the binary XML string pool, including tag names, attribute names, attribute values and text.</string>
+    <string name="axml_replace_mode_string_help">Matches whole strings in the binary XML string pool (tag names, attribute names, attribute values and text) and replaces the whole string.</string>
+    <string name="axml_replace_mode_res_id_help">Only pool strings and typed attribute values that parse as numeric IDs such as 0x7f010001 match; rewrites keep the @ or ? prefix.</string>
+    <string name="axml_replace_mode_color_help">Only pool strings and typed attribute values that parse as colors match; #RGB, #ARGB, #RRGGBB and #AARRGGBB are compared by value.</string>
     <string name="axml_replace_find">Find</string>
     <string name="axml_replace_with">Replace with</string>
     <string name="axml_replace_find_res_id">Resource ID, for example 0x7f010001</string>
@@ -29,4 +29,7 @@
     <string name="axml_replace_no_change">Matches found, but the replacement leaves the documents unchanged</string>
     <string name="axml_replace_cancelled">AXML replace cancelled</string>
     <string name="axml_replace_done">Replaced %1$d values in %2$d XML files</string>
+    <string name="axml_replace_failed">AXML replace failed: %1$s</string>
+    <string name="axml_replace_failed_generic">AXML replace failed</string>
+    <string name="axml_replace_invalid_replacement">Invalid replacement: check group references such as $1 and avoid a trailing backslash</string>
 </resources>
