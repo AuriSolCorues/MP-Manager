@@ -165,24 +165,26 @@ Cohort #221–#239 reviewed 2026-12-12: 15 merged after repair, 4 held
 (#222, #224, #236, #238). Findings, merge order and unblock conditions are in
 [PR_REVIEW_2026-12-12.md](PR_REVIEW_2026-12-12.md). Merged surfaces enter the
 waves below with adoption gates open; held PRs' UI enters when they land.
-Follow-up session (same day): held #222/#224/#236 merged after repair and new
-#240/#241 merged; #238 remains held. Evidence and remaining unblock conditions
-are in [PR_REVIEW_2026-12-12_FOLLOWUP.md](PR_REVIEW_2026-12-12_FOLLOWUP.md).
+Follow-up session (same day): held #222/#224/#236 merged after repair, new
+#240/#241 merged, and #238 merged after the maintainer render-semantics
+decision plus repairs, verified on the emulator against real
+Root/Shizuku/Dhizuku services. Evidence is in
+[PR_REVIEW_2026-12-12_FOLLOWUP.md](PR_REVIEW_2026-12-12_FOLLOWUP.md).
 
 | Wave | Incoming scope (landed features; adoption pending) | Adoption / restoration gate |
 | --- | --- | --- |
-| C | #221 search-within-results dialog (header button, mode query, snippet subtitles); #226 nine-patch padding fields + dashed content overlay; #229/#230 hardening branch-padding/debug-guard checkboxes; #233 log-level selector; #222 batch search/replace dialog + right-menu items; #224 bulk AXML replace dialog + mode selector/help | #221 refined-state restore across dialog recreation, builder-context/`MpFields`/IME/large-font (raw checkboxes and dropdown today); #226 hardcoded canvas green vs light/black, IME focus traversal in scroll body; #229/#230 bounded-scroll viewport with two added rows at large font (longest labels wrap taller than the viewport in short narrow windows — see review report); #233 platform spinner to `MpFields.exposedSelect`, label association, selection restoration; #222/#224 raw `MaterialAlertDialogBuilder` + programmatic layouts (no scroll body), raw checkboxes/dropdown to `MpFields`, scan/confirm/apply draft and recreation state, large-font/short-window bounds |
+| B | #238 privilege-channel cards and Root settings page rewrite (Root/Dhizuku/Shizuku switches, status lines, grant actions, per-channel sub-toggles) | Probe-state rendering vs stored preference (render must never persist channel-off on transient unavailability; verified against real services), switch TalkBack/labels, large-font card layout, recreation with probe in flight, collapsed-group state restoration |
+| C | #221 search-within-results dialog (header button, mode query, snippet subtitles); #226 nine-patch padding fields + dashed content overlay; #229/#230 hardening branch-padding/debug-guard checkboxes; #233 log-level selector; #222 batch search/replace dialog + right-menu items; #224 bulk AXML replace dialog + mode selector/help; #238 batch-extract determinate progress dialog and 2-column menu-customizer grid | #221 refined-state restore across dialog recreation, builder-context/`MpFields`/IME/large-font (raw checkboxes and dropdown today); #226 hardcoded canvas green vs light/black, IME focus traversal in scroll body; #229/#230 bounded-scroll viewport with two added rows at large font (longest labels wrap taller than the viewport in short narrow windows — see review report); #233 platform spinner to `MpFields.exposedSelect`, label association, selection restoration; #222/#224 raw `MaterialAlertDialogBuilder` + programmatic layouts (no scroll body), raw checkboxes/dropdown to `MpFields`, scan/confirm/apply draft and recreation state, large-font/short-window bounds; #238 batch dialog pause/cancel targets and progress announcements, customizer grid tile sizing/RTL and row-vs-grid state restoration |
 | E | #228 paged-editor page-bar toggle (hidden by default) + subtitle counter; #234 access-flag editor; #237 annotation editor; #239 archive write-back relay | #228 checked-state/TalkBack announcement, short-page discoverability; #234/#237 dialog scroll bounds at large font, unbounded member-row scaling, annotation `EditText` input type/length; #239 `STATE_MODIFIED` recreation restore and archive prompt/signing path |
 | F | #227 comic tune button + fit/spacing options dialog; #232 HTTP choose-folder picker host + Copy/New PIN row; #236 Rive viewer page, list thumbnails and `rive` icon kind (also Waves C/A) | #227 header crowding at narrow widths, slider step announcements; #232 picker theme/host context, `restoreLastPath` precedence over typed root, PIN row targets/RTL and sensitive-clipboard behavior, recreation with picker open; #236 platform spinners to `MpFields.exposedSelect` + label association, fixed bottom controls at large font/short windows, TalkBack play/pause announcements, thumbnail scroll jank/backpressure and theme-change mid-render, `rive` kind in all 33 chooser/pack slots and locale coverage for `shortcut_icon_rive` |
 
 No new screen: #223 (resolver), #225 (archive search perf), #231/#235 (widened
 method-editor text form), #240 (release build pipeline; no UI), #241
-(elevated-backend routing predicate; no UI). #222/#224 (Wave C) and #236
-(Waves F/C/A) entered this intake after their held repairs merged; adoption
-gates above remain open. Still pending intake when unblocked: #238 settings
-channel cards and root-page rewrite, menu-customizer grid and batch-extract
-dialog (Waves B/C) — held for a maintainer decision on render-path rollback
-semantics plus the fix list in the follow-up review report.
+(elevated-backend routing predicate; no UI). #222/#224 (Wave C), #236
+(Waves F/C/A) and #238 (Waves B/C: channel cards, Root page, menu-customizer
+grid, batch-extract dialog) entered this intake after their held repairs
+merged; adoption gates above remain open. Nothing from this cohort remains
+pending intake.
 
 ## 4. Verification per slice
 
