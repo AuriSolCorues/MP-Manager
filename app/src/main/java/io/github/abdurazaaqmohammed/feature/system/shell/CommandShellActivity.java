@@ -75,6 +75,7 @@ import java.util.concurrent.TimeUnit;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.privilege.backend.DhizukuBackend;
+import io.github.abdurazaaqmohammed.privilege.backend.ShizukuBackend;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.text.ShellQuote;
@@ -845,12 +846,13 @@ public class CommandShellActivity extends BaseActivity {
     }
 
     private int executeShizukuCommand(String cmd) throws Exception {
-        Process proc = PrivilegeManager.shizuku().startProcess("export MP_SHELL_INTERACTIVE=1; " + cmd);
+        ShellSession shizuku = ShizukuBackend.get().openShell();
+        Process proc = shizuku.startProcess("export MP_SHELL_INTERACTIVE=1; " + cmd);
         if (proc != null) {
             return runStreamingProcess(proc, "Shizuku");
         }
         if (!runState.shouldRun(activeRunId)) return TerminalRunState.CANCELLED;
-        ShellSession.Result result = PrivilegeManager.shizuku().exec(cmd, 300);
+        ShellSession.Result result = shizuku.exec(cmd, 300);
         if (result != null) {
             if (!TextUtils.isEmpty(result.stdout)) {
                 appendOutputChunk(result.stdout);
@@ -1250,7 +1252,7 @@ public class CommandShellActivity extends BaseActivity {
         if (Boolean.TRUE.equals(intentRunAsRoot)) {
             currentMode = "Root (su) [Run as root]";
         } else if (Boolean.FALSE.equals(intentRunAsRoot)) {
-            currentMode = (PrivilegeManager.Root.isShizukuMode(this) || PrivilegeManager.shizuku().isAvailable())
+            currentMode = (PrivilegeManager.Root.isShizukuMode(this) || ShizukuBackend.get().openShell().isAvailable())
                     ? "Shizuku (rish) [Non-root]" : "Standard (sh) [Non-root]";
         } else {
             currentMode = PrivilegeManager.Root.isRootMode(this) ? "Root (su)" :
@@ -1260,7 +1262,7 @@ public class CommandShellActivity extends BaseActivity {
                 .setTitle(R.string.command_shell)
                 .setMessage(getString(R.string.shell_mode_status, currentMode) + "\n\n" +
                         "Root Available: " + PrivilegeManager.Root.isRootAvailable(this) + "\n" +
-                        "Shizuku Available: " + PrivilegeManager.shizuku().isAvailable())
+                        "Shizuku Available: " + ShizukuBackend.get().openShell().isAvailable())
                 .setPositiveButton(android.R.string.ok, null)
                 .show();
     }

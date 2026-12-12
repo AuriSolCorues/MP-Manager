@@ -34,7 +34,8 @@ import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.util.text.PackageGuards;
 import io.github.abdurazaaqmohammed.util.text.ShellQuote;
 import io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs;
-import io.github.abdurazaaqmohammed.privilege.spi.PrivilegeBackend;
+import io.github.abdurazaaqmohammed.privilege.backend.DhizukuBackend;
+import io.github.abdurazaaqmohammed.privilege.backend.ShizukuBackend;
 
 public class AppOpsEngine {
 
@@ -131,8 +132,9 @@ public class AppOpsEngine {
                     break;
                 }
                 case SHIZUKU: {
-                    PrivilegeManager.shizuku().warmUp(context);
-                    ShellSession.Result r = PrivilegeManager.shizuku().exec(cmd, timeoutSeconds);
+                    ShellSession shizuku = ShizukuBackend.get().openShell();
+                    shizuku.warmUp(context);
+                    ShellSession.Result r = shizuku.exec(cmd, timeoutSeconds);
                     result = new ShellSession.ShellResult(r.exitCode, r.stdout, r.stderr);
                     break;
                 }
@@ -168,13 +170,7 @@ public class AppOpsEngine {
     /** The Dhizuku-backed shell session when the Dhizuku channel serves it; null otherwise. */
     private static ShellSession shellViaDhizuku() {
         try {
-            PrivilegeBackend backend = io.github.abdurazaaqmohammed.privilege.internal.Registry
-                    .forCapability(io.github.ratul.topactivity.App.getInstance(),
-                            io.github.abdurazaaqmohammed.privilege.spi.ShellCap.class);
-            if (backend instanceof io.github.abdurazaaqmohammed.privilege.spi.ShellCap
-                    && "dhizuku".equals(backend.id())) {
-                return ((io.github.abdurazaaqmohammed.privilege.spi.ShellCap) backend).openShell();
-            }
+            return DhizukuBackend.get().openShell();
         } catch (Exception ignored) {
         }
         return null;

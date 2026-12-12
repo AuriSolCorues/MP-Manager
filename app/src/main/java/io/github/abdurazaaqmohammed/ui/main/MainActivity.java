@@ -180,6 +180,8 @@ import io.github.abdurazaaqmohammed.plugins.ipc.PluginEvents;
 import io.github.abdurazaaqmohammed.plugins.ipc.PluginThemeRequests;
 import io.github.abdurazaaqmohammed.plugins.ipc.PluginTrust;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
+import io.github.abdurazaaqmohammed.privilege.backend.ShizukuBackend;
 import io.github.abdurazaaqmohammed.ui.main.FtpFilesArrayAdapter;
 import io.github.abdurazaaqmohammed.ui.main.HistoryAdapter;
 import io.github.abdurazaaqmohammed.domain.files.ZipEntryInfo;
@@ -3412,26 +3414,27 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
 
     /** Nudge to install/start/grant Shizuku when the user hits an Android/data folder without it. */
     private void showShizukuGuideOnce(File folder, boolean pane1) {
-        boolean installed = PrivilegeManager.shizuku().isInstalled(this);
+        ShellSession shizuku = ShizukuBackend.get().openShell();
+        boolean installed = shizuku.isInstalled(this);
         String message;
         int positiveLabel;
         Runnable onPositive;
         if (!installed) {
             message = rss.getString(R.string.shizuku_needed);
             positiveLabel = R.string.shizuku_install;
-            onPositive = () -> PrivilegeManager.shizuku().openShizukuApp(this);
-        } else if (!PrivilegeManager.shizuku().isAvailable()) {
+            onPositive = () -> shizuku.openShizukuApp(this);
+        } else if (!shizuku.isAvailable()) {
             message = rss.getString(R.string.shizuku_not_running_hint);
             positiveLabel = R.string.shizuku_open;
-            onPositive = () -> PrivilegeManager.shizuku().openShizukuApp(this);
+            onPositive = () -> shizuku.openShizukuApp(this);
         } else {
             message = rss.getString(R.string.shizuku_needed);
             positiveLabel = R.string.shizuku_grant;
-            onPositive = () -> PrivilegeManager.shizuku().requestPermission();
+            onPositive = shizuku::requestPermission;
         }
         // Once the binder arrives (user started Shizuku / granted), reload this folder automatically.
-        PrivilegeManager.shizuku().onBinderReceived(() -> AppExecutors.runOnUiIfAlive(MainActivity.this, () -> {
-            if (PrivilegeManager.shizuku().isGranted()) loadFolderInPane(folder, pane1, false);
+        shizuku.onBinderReceived(() -> AppExecutors.runOnUiIfAlive(MainActivity.this, () -> {
+            if (shizuku.isGranted()) loadFolderInPane(folder, pane1, false);
         }));
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Shizuku")
