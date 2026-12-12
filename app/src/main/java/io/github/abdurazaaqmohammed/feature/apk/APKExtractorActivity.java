@@ -1362,23 +1362,28 @@ public class APKExtractorActivity extends BaseActivity {
                     batchPool.shutdown();
                     AppExecutors.runOnUiIfAlive(APKExtractorActivity.this, () -> {
                         batch.dismiss();
+                        int succeededCount = succeeded.get();
                         int failed = failures.get();
                         int cancelledCount = cancelled.get();
+                        Exception err = firstError.get();
                         File singleOutput = singleOutputRef.get();
-                        if (failed == 0 && cancelledCount == 0) {
-                            if (toAutoSign.isEmpty()) {
-                                showBatchExtractDone(total, batchSingle, batchPath, singleOutput);
+                        Runnable reportOutcome = () -> {
+                            if (failed > 0 || cancelledCount > 0) {
+                                if (failed > 0) new ErrorUtil(this).showError(err);
+                                // Report cancellations honestly alongside any
+                                // failure dialog: an all-cancelled batch must not
+                                // claim "Done: <total>".
+                                if (cancelledCount > 0) Extensions.showMessage(this,
+                                        getString(R.string.batch_done_failed_cancelled,
+                                                succeededCount, failed, cancelledCount));
                             } else {
-                                finishBatchAutoSign(toAutoSign, total, batchSingle, batchPath, singleOutput);
+                                showBatchExtractDone(total, batchSingle, batchPath, singleOutput);
                             }
+                        };
+                        if (toAutoSign.isEmpty()) {
+                            reportOutcome.run();
                         } else {
-                            if (failed > 0) new ErrorUtil(this).showError(firstError.get());
-                            // Report cancellations honestly alongside any
-                            // failure dialog: an all-cancelled batch must not
-                            // claim "Done: <total>".
-                            if (cancelledCount > 0) Extensions.showMessage(this,
-                                    getString(R.string.batch_done_failed_cancelled,
-                                            succeeded.get(), failed, cancelledCount));
+                            finishBatchAutoSign(toAutoSign, succeededCount, failed, cancelledCount, reportOutcome);
                         }
                     });
                 }, "apk-extract-batch-tail").start();
@@ -1702,8 +1707,8 @@ public class APKExtractorActivity extends BaseActivity {
         }
     }
 
-    private void finishBatchAutoSign(List<File> toAutoSign, int total, boolean batchSingle,
-                                     String batchPath, File singleOutput) {
+    private void finishBatchAutoSign(List<File> toAutoSign, int succeeded, int failed,
+                                     int cancelledCount, Runnable onComplete) {
         List<File> targets = new ArrayList<>(toAutoSign);
         SignWrapper.requireAuth(this, sw -> {
             ProgressManager signPm = new ProgressManager(this, true);
@@ -1715,6 +1720,7 @@ public class APKExtractorActivity extends BaseActivity {
                 Exception signErr = null;
                 try {
                     for (int idx = 0; idx < targets.size(); idx++) {
+                        if (signPm.control().isCancelled()) break;
                         File target = targets.get(idx);
                         signPm.setText(getString(R.string.signing, target.getName()));
                         sw.signApk(target);
@@ -1727,13 +1733,15 @@ public class APKExtractorActivity extends BaseActivity {
                 }
                 if (signErr != null) {
                     new ErrorUtil(this).showError(signErr);
+                    if (cancelledCount > 0) {
+                        AppExecutors.runOnUiIfAlive(this, () -> Extensions.showMessage(this,
+                                getString(R.string.batch_done_failed_cancelled, succeeded, failed, cancelledCount)));
+                    }
                 } else {
-                    AppExecutors.runOnUiIfAlive(this,
-                            () -> showBatchExtractDone(total, batchSingle, batchPath, singleOutput));
+                    AppExecutors.runOnUiIfAlive(this, onComplete);
                 }
             });
-        }, () -> AppExecutors.runOnUiIfAlive(this,
-                () -> showBatchExtractDone(total, batchSingle, batchPath, singleOutput)));
+        }, () -> AppExecutors.runOnUiIfAlive(this, onComplete));
     }
 
     private void showBatchExtractDone(int total, boolean batchSingle, String batchPath, File singleOutput) {
