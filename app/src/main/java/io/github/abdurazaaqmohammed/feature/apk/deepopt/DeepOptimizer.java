@@ -367,7 +367,7 @@ public class DeepOptimizer {
         for (InputSource source : module.getInputSources()) {
             String name = source.getName();
             if (name != null && (ApkZipAlignUtil.mustStore(name)
-                    || (name.startsWith("lib/") && name.endsWith(".so")))) continue;
+                    || ApkZipAlignUtil.requiresMmapAlignment(name))) continue;
             try {
                 source.setMethod(ZipEntry.DEFLATED);
             } catch (Exception e) {
