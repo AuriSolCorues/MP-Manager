@@ -2525,6 +2525,8 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="auto_backup_settings">Auto-backup preferences</string>
     <string name="auto_backup_settings_summary">Automatically save preferences on every change inside the MP Manager folder</string>
     <string name="auto_backup_path_label">Auto-backup file: %1$s</string>
+    <string name="cloud_backup_settings">Android cloud backup</string>
+    <string name="cloud_backup_settings_summary">Allow Android / Google Drive to back up and restore preferences across reinstalls (off by default)</string>
     <string name="first_run_restore_title">Preferences Backup Found</string>
     <string name="first_run_restore_message">A previous automatic preferences backup was found:\n%1$s\n\nLast saved: %2$s\n\nDo you want to restore your previous preferences?</string>
     <string name="first_run_restore_action">Restore</string>

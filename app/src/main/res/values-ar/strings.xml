@@ -2036,6 +2036,8 @@
     <string name="auto_backup_settings">النسخ الاحتياطي التلقائي للتفضيلات</string>
     <string name="auto_backup_settings_summary">حفظ التفضيلات تلقائياً مع كل تغيير داخل مجلد MP Manager</string>
     <string name="auto_backup_path_label">ملف النسخ التلقائي: %1$s</string>
+    <string name="cloud_backup_settings">النسخ الاحتياطي السحابي لأندرويد</string>
+    <string name="cloud_backup_settings_summary">السماح لأندرويد / Google Drive بنسخ التفضيلات واستعادتها عند إعادة التثبيت (معطّل افتراضيًا)</string>
     <string name="first_run_folder_title">مجلد MP Manager الخارجي</string>
     <string name="first_run_folder_message">هل تريد الإبقاء على المجلد الخارجي الافتراضي (%1$s) للسجلات والنسخ الاحتياطية أم اختيار مجلد مخصص؟ إذا اخترت مجلدك المخصص السابق سيتم البحث فيه تلقائياً عن نسخة تفضيلاتك.</string>
     <string name="first_run_choose_folder">اختيار مجلد</string>
