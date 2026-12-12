@@ -140,8 +140,18 @@ public class ClassAnnotationEditorTest {
                 {"count", "1.5"},
                 {"name", "unquoted"},
                 {"name", "\"unterminated"},
+                {"name", "\""},
+                {"name", "\"\\\""},
+                {"name", "\"\\u12\""},
                 {"letter", "xy"},
                 {"kind", "Ljava/lang/String;"},
+                {"kind", "type()"},
+                {"kind", "type((I)V)"},
+                {"kind", "type(Integer)"},
+                {"kind", "type(Ljava/lang/String)"},
+                {"kind", "type([)"},
+                {"kind", "type([V)"},
+                {"kind", "type(Ljava/lang/String;extra)"},
                 {"count", "99999999999"}
         };
         for (String[] item : cases) {

@@ -47,5 +47,17 @@ jobs:
           print(f"Total replacements: {count}")
           PY
 
+      - name: Run mpio C tests
+        run: |
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+          for src in app/src/test/c-mpio/*_test.c; do
+            bin="$tmpdir/$(basename "$src" .c)"
+            echo "Compiling $src"
+            gcc -pthread -Wall -Wextra -o "$bin" "$src"
+            echo "Running $bin"
+            "$bin" "$tmpdir"
+          done
+
       - name: Run Unit Tests
         run: ./gradlew test

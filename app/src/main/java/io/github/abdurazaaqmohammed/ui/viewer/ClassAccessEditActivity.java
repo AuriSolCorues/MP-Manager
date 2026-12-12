@@ -7,10 +7,12 @@ import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.ViewGroup;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.color.MaterialColors;
@@ -22,8 +24,10 @@ import java.util.List;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.jasm.ClassAccessEditor;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 /**
@@ -45,6 +49,8 @@ public class ClassAccessEditActivity extends BaseActivity {
     private LinearLayout list;
     private File file;
     private boolean saving;
+    @Nullable
+    private AlertDialog activeDialog;
 
     public static Intent intent(Context context, File file, @Nullable String label) {
         Intent intent = new Intent(context, ClassAccessEditActivity.class);
@@ -74,6 +80,13 @@ public class ClassAccessEditActivity extends BaseActivity {
         }
         file = new File(path);
         reload();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (activeDialog != null && activeDialog.isShowing()) activeDialog.dismiss();
+        activeDialog = null;
+        super.onDestroy();
     }
 
     private void reload() {
@@ -179,14 +192,16 @@ public class ClassAccessEditActivity extends BaseActivity {
     private void showFlags(ClassAccessEditor.Entry entry) {
         if (saving) return;
         int[] bits = flagBits(entry.target);
-        android.widget.CheckBox[] boxes = new android.widget.CheckBox[bits.length];
-        LinearLayout box = new LinearLayout(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dialogContext = builder.getContext();
+        CheckBox[] boxes = new CheckBox[bits.length];
+        LinearLayout box = new LinearLayout(dialogContext);
         box.setOrientation(LinearLayout.VERTICAL);
         int horizontal = dp(16);
         int top = dp(4);
         box.setPadding(horizontal, top, horizontal, 0);
         for (int i = 0; i < bits.length; i++) {
-            android.widget.CheckBox check = new android.widget.CheckBox(this);
+            CheckBox check = new CheckBox(dialogContext);
             check.setText(flagLabel(entry.target, bits[i]));
             check.setChecked((entry.access & bits[i]) != 0);
             AppFont.applyTo(check);
@@ -205,7 +220,8 @@ public class ClassAccessEditActivity extends BaseActivity {
                 }
             });
         }
-        new MaterialAlertDialogBuilder(this)
+        if (activeDialog != null && activeDialog.isShowing()) activeDialog.dismiss();
+        activeDialog = DialogUtil.showHorizontal(builder
                 .setTitle(entry.display)
                 .setMessage(R.string.jasm_access_note)
                 .setView(box)
@@ -216,8 +232,7 @@ public class ClassAccessEditActivity extends BaseActivity {
                         if (boxes[i].isChecked()) requested |= bits[i];
                     }
                     saveFlags(entry, requested);
-                })
-                .show();
+                }));
     }
 
     private void saveFlags(ClassAccessEditor.Entry entry, int requested) {

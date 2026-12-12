@@ -10,6 +10,7 @@ import io.github.abdurazaaqmohammed.feature.apk.ApkOverlayTools;
 import io.github.abdurazaaqmohammed.feature.apk.ApkSignatureTools;
 import io.github.abdurazaaqmohammed.feature.apk.JiaguUnpackDialog;
 import io.github.abdurazaaqmohammed.feature.apk.SignatureInfoDialog;
+import io.github.abdurazaaqmohammed.feature.apk.privacy.PrivacyAuditDialog;
 import io.github.abdurazaaqmohammed.feature.apk.loginjection.LogInjectionDialog;
 
 import io.github.abdurazaaqmohammed.feature.apk.ApkDeepOptimizer;
@@ -1163,6 +1164,8 @@ public class ApkInfoDialogs {
             showLibPatcherDialog(file, fileName);
         } else if (ApkMoreMenuOrder.JIAGU.equals(actionId)) {
             JiaguUnpackDialog.show(context, file);
+        } else if (ApkMoreMenuOrder.PRIVACY.equals(actionId)) {
+            PrivacyAuditDialog.showForApk(context, file, fileName);
         } else {
             // Check plugin APK actions
             for (ApkMoreAction ext : ExtensionRegistry.apkActions()) {
@@ -1233,6 +1236,7 @@ public class ApkInfoDialogs {
                                     final int[] selectedChoice = {0};
                                     final boolean[] selectedSign = {autoSignMeta != null && (autoSignMeta.equals("1") || autoSignMeta.equalsIgnoreCase("true"))};
                                     final Consumer<ActivityResult> runPlugin = result -> {
+                                        File outFile = null;
                                         try {
                                             Intent data = result == null ? null : result.getData();
                                             // The plugin result may carry its own
@@ -1249,7 +1253,7 @@ public class ApkInfoDialogs {
                                                     int dot = fileName.lastIndexOf('.');
                                                     outName = (dot > 0 ? fileName.substring(0, dot) : fileName) + "_killed.apk";
                                                 }
-                                                File outFile = new File(file.getParentFile(), outName);
+                                                outFile = new File(file.getParentFile(), outName);
                                                 int i = 1;
                                                 while (outFile.exists()) {
                                                     int d = outName.lastIndexOf('.');
@@ -1284,7 +1288,12 @@ public class ApkInfoDialogs {
                                                     context.refreshAllPanes();
                                                 }
                                             }
-                                        } catch (Exception ignored) {
+                                        } catch (Exception e) {
+                                            if (outFile != null) {
+                                                try { outFile.delete(); } catch (Exception ignored) {
+                                                }
+                                            }
+                                            new ErrorUtil(context).showError(e);
                                         } finally {
                                             try { staged.delete(); } catch (Exception ignored) {
                                             }
@@ -1838,10 +1847,14 @@ public class ApkInfoDialogs {
                 AppExecutors.runOnUiIfAlive(context, () -> {
                     if (!ad.isShowing()) return;
                     ad.dismiss();
-                    Uri uri = FileProvider.getUriForFile(context, "io.github.abdurazaaqmohammed.MPManager.provider", file);
-                    context.startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW)
-                            .setDataAndType(uri, context.getContentResolver().getType(uri))
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Open " + fileName));
+                    try {
+                        Uri uri = FileProvider.getUriForFile(context, "io.github.abdurazaaqmohammed.MPManager.provider", file);
+                        context.startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW)
+                                .setDataAndType(uri, context.getContentResolver().getType(uri))
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Open " + fileName));
+                    } catch (Exception e) {
+                        new ErrorUtil(context).showError(e);
+                    }
                 });
             }
         });

@@ -186,6 +186,26 @@ grid, batch-extract dialog) entered this intake after their held repairs
 merged; adoption gates above remain open. Nothing from this cohort remains
 pending intake.
 
+### PR review intake — #244 (2026-12-12)
+
+#244 (Privacy Sanitizer suite, Android/data perf, error summaries,
+archive/recycle/mpio fixes) merged after repair; evidence in
+[PR_REVIEW_2026-12-12_PR244.md](PR_REVIEW_2026-12-12_PR244.md). Several of its
+commits duplicated #238-era work already on main and were dropped or grafted
+onto main's versions (Dhizuku R8/binder commit, Android/data step-up,
+batch-extract dialog, menu-customizer grid); the cloud-backup agent/toggle
+was dropped per the operator decision scrapping cloud settings backup, so
+Wave B gains no new surface. Merging completes none of these migrations.
+
+| Wave | Incoming scope (landed features; adoption pending) | Adoption / restoration gate |
+| --- | --- | --- |
+| A | #244 `ErrorUtil` plain-language summary above technical details (title/summary + divider, clipboard copy of the full text) | Title/summary wording at large font and narrow widths, technical-details scroll bounds, clipboard truncation marker and failure feedback, dialog recreation, suppressed-cause summaries; `AppLogs` crash-file format shift (one-line offset, standard `Caused by:` chains) |
+| C | #244 Privacy Sanitizer audit dialog (new APK-tool surface: scan progress, threat categories, Standard/Aggressive modes, sanitize + optional sign, jump buttons); batch-autosign signing phase on the #238 batch-extract dialog; nested-archive auto-open with parent-subfolder restore on Back; menu-customizer grid `onMove` remove/add shift fix on the #238 grid | Privacy dialog: bounded scroll body at large font/short windows (autosign row currently inside the scroll), 48dp targets (jump buttons fixed in #244 repair), app-font chrome, hardcoded English strings beyond the localized `privacy_*` set (en/zh only), threat-selection and mode drafts across recreation, cancel-during-write/sign honesty; autosign phase: sign-dialog targets, abandoned-auth unsigned note, combined extract+sign report; archive auto-open: nested-container gating (BACKUP/PAYLOAD/single-file compressors excluded), encrypted-nested password prompt, history-sync timing on failed restore loads |
+
+No new screen: #244's RecycleBin self-nesting guard, mpio deep delete,
+SizeFilter and batch-rename order fixes change existing surfaces only; its
+Dhizuku and step-up commits were exact duplicates of merged main commits.
+
 ## 4. Verification per slice
 
 Choose the smallest evidence path that checks the changed behavior and its boundary.

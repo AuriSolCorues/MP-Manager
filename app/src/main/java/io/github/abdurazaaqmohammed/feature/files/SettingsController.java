@@ -2272,8 +2272,10 @@ public class SettingsController {
                 AppExecutors.io().execute(() -> {
                     try {
                         String restoredLocales = SettingsBackupHelper.importFromFileReturningLocales(activity, source);
+                        SettingsAutoBackupManager.onAppPathDirChanged(activity);
                         AppExecutors.runOnUiIfAlive(activity, () -> {
                             Extensions.showMessage(activity, activity.getString(R.string.settings_imported));
+                            updateAutoBackupPathText();
                             refreshTheme();
                             AppFont.invalidate();
                             refreshFileLists();

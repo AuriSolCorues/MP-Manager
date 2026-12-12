@@ -27,7 +27,6 @@ import io.github.abdurazaaqmohammed.util.io.PathGuards;
 import io.github.abdurazaaqmohammed.util.text.ShellQuote;
 import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
 import io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs;
-import io.github.abdurazaaqmohammed.data.prefs.WorkingModePrefs;
 import io.github.abdurazaaqmohammed.privilege.api.FileOpsSession.CopyOp;
 
 import java.io.File;
@@ -1035,7 +1034,12 @@ public final class AccessManager {
 
     public static void warmUp(Context context) {
         try {
-            if (active(context) == Backend.SHIZUKU) ShizukuManager.warmUp(context);
+            Backend backend = active(context);
+            if (backend == Backend.SHIZUKU) {
+                ShizukuManager.warmUp(context);
+            } else if (backend == Backend.ROOT) {
+                RootManager.getInstance(context).kickNsProbe();
+            }
         } catch (Exception ignored) {
         }
     }

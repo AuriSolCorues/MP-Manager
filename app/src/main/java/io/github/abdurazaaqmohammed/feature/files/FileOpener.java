@@ -251,6 +251,26 @@ public class FileOpener {
             openClassViewer(file, fileName, zipFile, zipEntryPath);
             return;
         }
+        String ext = fileName == null ? "" : "." + FilenameUtils.getExtension(fileName).toLowerCase(Locale.ROOT);
+        ArchiveBrowseUtil.ArchiveType archiveType = file != null ? ArchiveBrowseUtil.detectArchiveType(file) : ArchiveBrowseUtil.ArchiveType.NONE;
+        boolean isTrueArchiveContainer = archiveType == ArchiveBrowseUtil.ArchiveType.ZIP
+                || archiveType == ArchiveBrowseUtil.ArchiveType.SEVEN_Z
+                || archiveType == ArchiveBrowseUtil.ArchiveType.RAR
+                || archiveType == ArchiveBrowseUtil.ArchiveType.TAR
+                || archiveType == ArchiveBrowseUtil.ArchiveType.CPIO
+                || archiveType == ArchiveBrowseUtil.ArchiveType.AR;
+        if (zipFile != null && file != null && file.isFile()
+                && isTrueArchiveContainer
+                && !".epub".equals(ext)
+                && !".tgs".equals(ext)
+                && !isOfficeDocumentExt(ext)) {
+            if (zipEntryPath != null) {
+                context.noteArchiveParent(file, zipFile, zipEntryPath);
+            }
+            context.loadZipFolderInPane(file, "", pane1, true);
+            notifyFileOpened(file);
+            return;
+        }
         showOpenWithDialog(file, fileName, zipFile, zipEntryPath);
     }
 
@@ -1563,12 +1583,13 @@ public class FileOpener {
                     uris = single;
                 }
                 final File cleanupCopy = fallbackCopy;
+                handedOff = true;
                 MainFilesArrayAdapter.runExternalFileAction(context, entry, files, uris,
                         cleanupCopy == null ? null : () -> {
                             try { cleanupCopy.delete(); } catch (Exception ignored) {}
                         });
-                handedOff = true;
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                new ErrorUtil(context).showError(e);
             } finally {
                 if (!handedOff && fallbackCopy != null) {
                     try { fallbackCopy.delete(); } catch (Exception ignored) {}

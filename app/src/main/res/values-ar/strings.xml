@@ -3040,5 +3040,6 @@
     <string name="dex_rename_processing">جاري إعادة التسمية...</string>
     <string name="dex_rename_result_fmt">تم الاستبدال %1$d مرة في %2$d كلاس.</string>
     <string name="dex_rename_target_failed">تم إلغاء إعادة التسمية بسبب فشل تجميع الكلاس المُعاد تسميته:\n%1$s</string>
+    <string name="log_inject_docs_message">الكود المحقون: const-string tag، وconst-string message، وinvoke-static AutoLog-&gt;d(String, String). يتم حقن البناة (Constructors) بعد استدعاء super. عند تفعيل تسجيل الخروج، يُضاف نفس الاستدعاء قبل كل return. يمكن إلحاق قيم المعاملات وقيم الإرجاع عبر دوال AutoLog المساعدة المصنفة حسب النوع؛ حيث تُنسخ القيمة إلى سجلات عالية جديدة أولاً. تُسجّل قراءات الحقول بعد iget/sget وكتاباتها قبل iput/sput عبر نفس الدوال المساعدة. يُدمج مستوى السجل (Log) داخل الدالة المساعدة المُولّدة، لذلك تستخدم كل الأسطر الأولوية المختارة. يُحفظ الناتج باسم name_logged.apk ويُوقَّع بالمسار المعتاد عند تفعيل التوقيع التلقائي. يمكنك تصفية logcat ببادئة الوسم MP/.</string>
 
 </resources>
