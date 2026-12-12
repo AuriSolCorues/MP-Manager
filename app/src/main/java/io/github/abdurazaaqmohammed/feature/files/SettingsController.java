@@ -1589,12 +1589,15 @@ public class SettingsController {
         // The listener feedback guard is the suppressChannelListeners field
         // (shared with revertChannel).
 
-        // Full rollback for a probe-confirmed unusable channel: the switch
-        // springs back to OFF and greys out (cannot be switched on), the
-        // group collapses, and the pref is written off so the next render
-        // agrees with the visual state. Self-healing stays: when the
-        // environment recovers, applyChannelUi re-enables the greyed switch
-        // and the user simply flips it on again.
+        // Full rollback for an explicitly toggled-on channel whose probe
+        // fails: the switch springs back to OFF and greys out (cannot be
+        // switched on), the group collapses, and the pref is written off
+        // so the next render agrees with the visual state. Render alone
+        // never rolls back (see applyChannelUi) — a displayed screen must
+        // not persist a preference off because a probe transiently fails;
+        // only this explicit toggle-on path may revert. Self-healing
+        // stays: when the environment recovers, applyChannelUi re-enables
+        // the greyed switch and the user simply flips it on again.
         Runnable[] revertRoot = {() -> {
             suppressChannelListeners[0] = true;
             rootChannelToggle.setChecked(false);
@@ -1726,54 +1729,34 @@ public class SettingsController {
             shizukuChannelToggle.setChecked(shizukuOn);
             suppressChannelListeners[0] = false;
 
-            // Probe-confirmed availability is the switch's writability. A
-            // confirmed-unusable channel is fully rolled back wherever the
-            // verdict arrives: the probe callbacks run the revert* runnables,
-            // and this render finishes the same rollback for a pref that
-            // outlived the environment (stale pref, server died while away)
-            // — switch OFF + greyed, pref written off, routing invalidated,
-            // so the group below collapses instead of showing dead features.
-            // A confirmed usable channel stays editable, and an unknown
-            // (still-probing) state keeps the current writability and pref
-            // so an in-flight probe callback is never raced by this render.
+            // Preference is user intent, availability is current state —
+            // shown separately, never conflated on the render path. A
+            // displayed screen must NEVER persist a channel preference off
+            // (or flip a checked switch off) because a probe transiently
+            // fails or a backend is currently unavailable: the switch
+            // checked state above follows the stored preference even then,
+            // and unavailability is conveyed by the status line plus the
+            // disabled feature controls below. Writability: a confirmed
+            // unusable channel greys out only while OFF (it cannot be
+            // switched on — the toggle-on probe would revert it anyway);
+            // a switch left ON stays interactable so the user can turn it
+            // off themselves. An unknown (still-probing / transiently
+            // failed) peek keeps the current writability and pref so an
+            // in-flight probe is never raced by this render. Only an
+            // explicit user toggle-ON whose probe fails reverts, via the
+            // revert* runnables in the toggle listeners.
             Boolean rootAvail = PrivilegeManager.Root.peekRootAvailable(activity);
             Boolean shizukuRunning = PrivilegeManager.Shizuku.peekRunningCached();
             Boolean dhizukuAvail = PrivilegeManager.Dhizuku.peekAvailable();
             suppressChannelListeners[0] = true;
             if (rootAvail != null) {
-                rootChannelToggle.setEnabled(rootAvail);
-                if (!rootAvail) {
-                    rootChannelToggle.setChecked(false);
-                    if (rootOn) {
-                        rootOn = false;
-                        PrivilegeChannelPrefs.setEnabled(activity, PrivilegeChannelPrefs.Channel.ROOT, false);
-                        PrivilegeManager.invalidateRouting();
-                        WorkingModePrefs.refreshMirror(activity);
-                    }
-                }
+                rootChannelToggle.setEnabled(rootAvail || rootOn);
             }
             if (dhizukuAvail != null) {
-                dhizukuChannelToggle.setEnabled(dhizukuAvail);
-                if (!dhizukuAvail) {
-                    dhizukuChannelToggle.setChecked(false);
-                    if (dhizukuOn) {
-                        dhizukuOn = false;
-                        PrivilegeChannelPrefs.setEnabled(activity, PrivilegeChannelPrefs.Channel.DHIZUKU, false);
-                        PrivilegeManager.invalidateRouting();
-                    }
-                }
+                dhizukuChannelToggle.setEnabled(dhizukuAvail || dhizukuOn);
             }
             if (shizukuRunning != null) {
-                shizukuChannelToggle.setEnabled(shizukuRunning);
-                if (!shizukuRunning) {
-                    shizukuChannelToggle.setChecked(false);
-                    if (shizukuOn) {
-                        shizukuOn = false;
-                        PrivilegeChannelPrefs.setEnabled(activity, PrivilegeChannelPrefs.Channel.SHIZUKU, false);
-                        PrivilegeManager.invalidateRouting();
-                        WorkingModePrefs.refreshMirror(activity);
-                    }
-                }
+                shizukuChannelToggle.setEnabled(shizukuRunning || shizukuOn);
             }
             suppressChannelListeners[0] = false;
 
@@ -1824,17 +1807,23 @@ public class SettingsController {
             }
         };
 
-        // Async probes per channel; each renders its own card state.
+        // Async tri-state probes per channel on the IO pool: definitive
+        // results populate the peeks applyChannelUi reads, transient
+        // failures leave them null (unknown) for the next probe — never a
+        // cached false, and never a pref write. Root is probed only when
+        // its channel is on: su may prompt, and a user who never picked
+        // Root must not get a probe (or a prompt) from opening Settings.
         Runnable probeChannels = () -> AppExecutors.io().execute(() -> {
             final Context appCtx = activity.getApplicationContext();
-            PrivilegeManager.Dhizuku.isAvailable(appCtx);
-            PrivilegeManager.Dhizuku.isPermissionGranted(appCtx);
-            PrivilegeManager.Shizuku.isRunning();
-            PrivilegeManager.Shizuku.hasPermission();
+            if (PrivilegeManager.Root.isRootMode(appCtx)) {
+                PrivilegeManager.Root.probeRootAvailable(appCtx);
+            }
+            PrivilegeManager.Dhizuku.probeAvailable(appCtx);
+            PrivilegeManager.Dhizuku.probePermissionGranted(appCtx);
+            PrivilegeManager.Shizuku.probeRunning();
+            PrivilegeManager.Shizuku.probePermission();
             AppExecutors.runOnUiIfAlive(activity, applyChannelUi::run);
         });
-
-        // Async probes per channel; each renders its own card state.
         probeChannels.run();
 
         rootChannelToggle.setOnCheckedChangeListener((btn, checked) -> {
@@ -1844,11 +1833,11 @@ public class SettingsController {
             // Mirror the legacy string only — never toggle sibling channels.
             WorkingModePrefs.refreshMirror(activity);
             if (checked) {
-                // Explicit user pick: probe su now (may prompt). Failure
-                // disables the switch immediately — a channel the probe has
-                // confirmed unusable cannot be switched on (user intent: the
-                // switch must not stay openable). The pref stays on so the
-                // channel self-heals when root becomes available.
+                // Explicit user pick: probe su now (may prompt). This
+                // toggle-on probe is the only path allowed to revert a
+                // channel pref: on failure the switch springs back OFF and
+                // locks closed (see revertRoot below). Render alone never
+                // reverts a pre-existing preference.
                 Extensions.showMessage(activity, "Checking root…");
                 AppExecutors.io().execute(() -> {
                     boolean ok = PrivilegeManager.Root.isRootAvailable(activity);
@@ -2051,11 +2040,21 @@ public class SettingsController {
             PrivilegeManager.Shizuku.removePermissionListener(holder[0]);
             handler.post(() -> {
                 if (result == PackageManager.PERMISSION_GRANTED) {
-                    AppExecutors.io().execute(() -> PrivilegeManager.Shizuku.warmUp(activity));
+                    // Refresh the tri-state peeks, then drop any shell
+                    // session cached before the grant so the pre-grant
+                    // legacy fallback cannot survive it. (Grant buttons
+                    // funnel through here as well.)
+                    AppExecutors.io().execute(() -> {
+                        PrivilegeManager.Shizuku.probeRunning();
+                        PrivilegeManager.Shizuku.probePermission();
+                        PrivilegeManager.Shizuku.warmUp(activity);
+                        PrivilegeManager.invalidateRouting();
+                        handler.post(onResult);
+                    });
                 } else {
                     Extensions.showMessage(activity, R.string.shizuku_running_no_perm);
+                    onResult.run();
                 }
-                onResult.run();
             });
         };
         PrivilegeManager.Shizuku.requestPermission(activity, holder[0]);
@@ -2066,8 +2065,19 @@ public class SettingsController {
                 handler.post(() -> {
                     if (grantResult != PackageManager.PERMISSION_GRANTED) {
                         Extensions.showMessage(activity, R.string.dhizuku_denied);
+                        onResult.run();
+                    } else {
+                        // Refresh the tri-state peeks, then drop any shell
+                        // session cached before the grant so the pre-grant
+                        // legacy fallback cannot survive it. (Grant
+                        // buttons funnel through here as well.)
+                        AppExecutors.io().execute(() -> {
+                            PrivilegeManager.Dhizuku.probeAvailable(activity);
+                            PrivilegeManager.Dhizuku.probePermissionGranted(activity);
+                            PrivilegeManager.invalidateRouting();
+                            handler.post(onResult);
+                        });
                     }
-                    onResult.run();
                 }));
     }
 
