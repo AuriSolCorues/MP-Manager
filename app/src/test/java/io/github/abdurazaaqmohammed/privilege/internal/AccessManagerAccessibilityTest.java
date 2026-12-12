@@ -44,8 +44,8 @@ public class AccessManagerAccessibilityTest {
     public void directoryMissingWriteAccessIsNotDirectlyAccessible() throws Exception {
         assumeFalse("root bypasses file permission bits", runningAsRoot());
         File d = tmp.newFolder("rodir");
-        assertTrue(d.setWritable(false));
-        // Windows hosts do not clear canWrite() for directories from the write bit.
+        // Windows hosts reject the write bit on directories / keep canWrite() set.
+        d.setWritable(false);
         assumeFalse("host honors directory write bit", d.canWrite());
         assertFalse(AccessManager.isDirectlyAccessible(d));
     }
