@@ -1873,6 +1873,21 @@ Layout Inspector
     <string name="apk_compare_title">安装 %1$s？</string>
     <string name="apk_compare_signature_warning">警告：此 APK 的签名密钥与已安装的同名包应用不同。它不是该应用的更新。除非先卸载现有副本，否则 Android 将拒绝覆盖安装 (INSTALL_FAILED_UPDATE_INCOMPATIBLE) — 因此操作前请确保您信任此文件。</string>
     <string name="install_core_patch">如何安装签名不同的 APK (Core Patch)</string>
+    <string name="install_security_scan">安全扫描：此 APK 在安装前已被标记</string>
+    <string name="install_security_scan_high_title">高风险 — 安装前请仔细检查</string>
+    <string name="install_security_scan_unsigned">未签名：Android 将拒绝安装此 APK。</string>
+    <string name="install_security_scan_invalid">签名无效：此 APK 可能已被篡改。</string>
+    <string name="install_security_scan_unverified">无法验证签名。</string>
+    <string name="install_security_scan_different_signer">签名密钥与已安装的应用不同。</string>
+    <string name="install_security_scan_debug_cert">使用 Android 调试密钥签名。</string>
+    <string name="install_security_scan_v1_only">仅有旧版 (v1) 签名；没有 v2+ 保护。</string>
+    <string name="install_security_scan_packer">检测到加壳/加固：%1$s</string>
+    <plurals name="install_security_scan_high_perms">
+        <item quantity="other">请求了 %d 项高风险权限</item>
+    </plurals>
+    <plurals name="install_security_scan_med_perms">
+        <item quantity="other">请求了 %d 项中风险权限</item>
+    </plurals>
     <string name="install_save_data">保留应用数据</string>
     <string name="install_save_data_failed">无法备份此应用的数据，因此未卸载它。如需保留数据，请授予 root 权限。</string>
     <string name="install_uninstall_note_root">“卸载并安装”会移除现有应用并安装此应用。其数据会先被复制，之后恢复。</string>

@@ -857,6 +857,22 @@ Layout Inspector
     <string name="install_core_patch">How to install a differently signed APK (Core Patch)</string>
     <string name="install_save_data">Keep app data</string>
     <string name="install_security_scan">Security scan: this APK was flagged before installation</string>
+    <string name="install_security_scan_high_title">High risk — review before installing</string>
+    <string name="install_security_scan_unsigned">Not signed: Android will refuse to install this APK.</string>
+    <string name="install_security_scan_invalid">Signature invalid: this APK appears tampered with.</string>
+    <string name="install_security_scan_unverified">Signature could not be verified.</string>
+    <string name="install_security_scan_different_signer">Signed by a different key than the installed app.</string>
+    <string name="install_security_scan_debug_cert">Signed with the Android debug key.</string>
+    <string name="install_security_scan_v1_only">Only the legacy (v1) signature; no v2+ protection.</string>
+    <string name="install_security_scan_packer">Packer/protector detected: %1$s</string>
+    <plurals name="install_security_scan_high_perms">
+        <item quantity="one">%d high-risk permission requested</item>
+        <item quantity="other">%d high-risk permissions requested</item>
+    </plurals>
+    <plurals name="install_security_scan_med_perms">
+        <item quantity="one">%d medium-risk permission requested</item>
+        <item quantity="other">%d medium-risk permissions requested</item>
+    </plurals>
     <string name="install_save_data_failed">Could not back up this app\'s data, so it was not uninstalled. Grant root access if you want the data preserved.</string>
     <string name="install_backup_failed">Could not back up this app\'s data, so it was not uninstalled.\n\nReason: %1$s</string>
     <string name="install_restore_failed">App was installed, but restoring its data failed.\n\nReason: %1$s</string>
