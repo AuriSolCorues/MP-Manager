@@ -55,7 +55,7 @@ screen-wide theme, accessibility or restoration acceptance.
 | --- | --- | --- |
 | A — common UI | Fields, scaffolds, ThemeDialogs, popup/feedback, search history, marquee motion gates | Remaining common utilities and feedback contracts; broader overlay/accessibility review |
 | B — settings | EditorSettings, MainSettings and Dex Settings chrome; unified settings row coverage | Preference rows and remaining settings; activity-monitor integration blocked (historical §8.20) |
-| C — file/APK dialogs | Split/merge, command profiles, entry/bookmark/search/property/FTP dialogs; signing/archive managers, Open With, hardening, nine-patch and log-injection dialogs; Jiagu dump/unpack dialogs; InstallInfo comparison sheet (current slice) | Runtime review of compile-only migrations; natural-sort preview/execution, clone/signing appearance, Open With customizer/small-width and drawer gestures; Jiagu unpack message dialogs on a crafted protected APK |
+| C — file/APK dialogs | Split/merge, command profiles, entry/bookmark/search/property/FTP dialogs; signing/archive managers, Open With, hardening, nine-patch and log-injection dialogs; Jiagu dump/unpack dialogs; InstallInfo comparison sheet; AppDetails dialog (current slice) | Runtime review of compile-only migrations; natural-sort preview/execution, clone/signing appearance, Open With customizer/small-width and drawer gestures; Jiagu unpack message dialogs on a crafted protected APK |
 | D — tools/databases | DatabaseOpen and SQLite/H2/Realm/key-value dialog/field migrations; Realm/H2/key-value app-font chrome; SQLite schema font/targets; SQLite viewer font/search/targets; SQLite query font/action targets; SetEdit dialogs and Logcat Settings dialog; StorageManager delete dialogs and page/cache chrome; PartitionDumper dialogs; Logcat page chrome; SetEdit page chrome; StorageManager auto-clear progress dialog; PartitionDumper dump/flash flows; PartitionDumper dump-confirmation picker flow; KV viewer page/dialog chrome and restoration; H2 viewer page/dialog chrome and restoration; Realm viewer page/dialog chrome and restoration; SQLite viewer page/dialog chrome and restoration; PartitionDumper flash image-picker flow (current slice) | — |
 | E — editor/dex | Rename/search/build/switcher controls, class viewer, paged-editor dialogs and save safety; flowchart export; DexTools dialogs (current slice) | Remaining TranslationMode/editor chrome; status-strip jump/EOL/charset, Smali actions, AXML/hex comparison tokens and selection/scroll restoration |
 | F — web/native/remaining | Existing shared foundations available; boot/payload inspect dialogs; FlutterTools dialogs; Frida module dialogs; Frida gadget dialog/patcher dialogs (current slice) | WebPreviewUiHelper/Studio/ProjectFileExplorer; native inspector toolbar, fields/actions, localization, saved path/tab/search and dialog rendering |
@@ -178,29 +178,29 @@ selection/drafts and save/discard behavior. Do not claim unexecuted matrix cover
 
 ## 5. Latest checkpoint
 
-Current slice: InstallInfo comparison sheet. Earlier Frida gadget/module,
+Current slice: AppDetails dialog. Earlier InstallInfo, Frida gadget/module,
 FlutterTools, BootInspect/Payload, DexTools, Jiagu, PartitionDumper
 flash-picker, SQLite/Realm/H2/KV viewer, SetEdit/Logcat page and
 StorageManager checkpoints are preserved in Git history, as is the
 SetEdit/Logcat-dialog checkpoint in commit `540ec5a4`.
 
 - Build: `.\gradlew.bat :app:assembleLiteDebug :app:assembleLiteDebugAndroidTest -PeditorRegressionBuild --console=plain` — exit 0, **BUILD SUCCESSFUL in 6s** (169 actionable tasks; 8 executed).
-- API 31 (`medium_phone_2(AVD) - 12`): `.\gradlew.bat :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.apk.InstallInfoDialogsInstrumentedTest" --console=plain` — exit 0, **1 test passed, 0 failures, 0 skipped** (build successful in 1m 13s). Report: `app/build/reports/androidTests/connected/debug/flavors/lite/io.github.abdurazaaqmohammed.feature.apk.InstallInfoDialogsInstrumentedTest.html`.
+- API 31 (`medium_phone_2(AVD) - 12`): `.\gradlew.bat :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.apk.AppDetailsDialogsInstrumentedTest" --console=plain` — exit 0, **1 test passed, 0 failures, 0 skipped** (build successful in 45s). Report: `app/build/reports/androidTests/connected/debug/flavors/lite/io.github.abdurazaaqmohammed.feature.apk.AppDetailsDialogsInstrumentedTest.html`.
 - Verified app/test APK IDs are `io.github.abdurazaaqmohammed.MPManager.editorregression` and `io.github.abdurazaaqmohammed.MPManager.editorregression.test`. `git diff --check` passed.
 
-Coverage verifies the InstallInfo comparison sheet across
-light/dark/black themes with default and bundled app fonts on synthetic
-analyses: same-signer summary/signature/hash rows with dont-show-again
-persisting NEVER mode onto the real install callback, and different-signer
-warning card with disabled direct install (no root to save data), signature
-and hash detail dialogs, and shared dialog font chrome. All four dialog sites
-(main sheet, enable-root prompt, signature details, hash details) now use
-`BaseDialog` with builder-context content, `DialogUtil.showHorizontal` and
-shared font treatment; sheet checkboxes are MpFields controls and the Core
-Patch hint is a focusable 48dp target (never clicked). Uninstall-and-install
-execution, real installs, accents/theme packs/system theme, large-font,
-narrow/landscape, IME, RTL and real TalkBack acceptance remain outside this
-slice.
+Coverage verifies the AppDetails dialog across light/dark/black themes with
+default and bundled app fonts over a real APKExtractorActivity host on a
+synthetic AppInfo for the regression package: header name/package, edit
+button at a 48dp minimum size, version and signature detail rows (signature
+type resolving asynchronously), actions header, and shared dialog font
+chrome. Edit mode was driven through its visibility toggle (hidden state
+persisted in AppDetailsConfig and restored by the harness) and back to normal
+mode. The dialog now uses `BaseDialog` with builder-context content,
+`DialogUtil.showHorizontal` and shared font treatment; header icon is hidden
+from accessibility and action rows are focusable. No app action (extract,
+share, launch, uninstall, signature viewer) was invoked; accents/theme
+packs/system theme, large-font, narrow/landscape, IME, RTL and real TalkBack
+acceptance remain outside this slice.
 
 Keep this section to the latest implementation/verification result. Preserve older
 details in Git history instead of growing another running log.
