@@ -251,6 +251,19 @@ public class FileOpener {
             openClassViewer(file, fileName, zipFile, zipEntryPath);
             return;
         }
+        String ext = fileName == null ? "" : "." + FilenameUtils.getExtension(fileName).toLowerCase(Locale.ROOT);
+        if (file != null && file.isFile()
+                && !".epub".equals(ext)
+                && !".tgs".equals(ext)
+                && !isOfficeDocumentExt(ext)
+                && ArchiveBrowseUtil.isBrowsable(file)) {
+            if (zipFile != null && zipEntryPath != null) {
+                context.noteArchiveParent(file, zipFile, zipEntryPath);
+            }
+            context.loadZipFolderInPane(file, "", pane1, true);
+            notifyFileOpened(file);
+            return;
+        }
         showOpenWithDialog(file, fileName, zipFile, zipEntryPath);
     }
 

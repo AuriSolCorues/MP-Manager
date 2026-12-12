@@ -3126,18 +3126,19 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         List<ZipEntryInfo> entries = read.entries;
         ZipEntryInfo parent = read.parent;
         if (pane1) {
-                currentPane1ZipEntries = entries;
-                pane1Folder = zipFile;
-                if (addToHistory) {
-                    pushNavigationHistory(true, new NavigationHistoryEntry(zipFile, true, path));
-                }
-            } else {
-                currentPane2ZipEntries = entries;
-                pane2Folder = zipFile;
-                if (addToHistory) {
-                    pushNavigationHistory(false, new NavigationHistoryEntry(zipFile, true, path));
-                }
+            currentPane1ZipEntries = entries;
+            pane1Folder = zipFile;
+        } else {
+            currentPane2ZipEntries = entries;
+            pane2Folder = zipFile;
+        }
+        if (addToHistory) {
+            ArchiveParent ap = zipFile == null ? null : archiveParentOf(zipFile.getAbsolutePath());
+            if (ap != null && ap.outerZip() != null) {
+                navigation.updateCurrentZipPath(pane1, ap.outerZip(), ap.parentDir());
             }
+            pushNavigationHistory(pane1, new NavigationHistoryEntry(zipFile, true, path));
+        }
         if (pane1 == (lastPaneSelected == 1)) setCurrentFolder(zipFile.getPath() + "!" + path, entries);
         RecyclerView pane = findViewById(pane1 ? R.id.listViewPane1 : R.id.listViewPane2);
         if (pane != null) {
@@ -4018,6 +4019,13 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
     }
 
     public record ArchiveParent(File outerZip, String entryPath) {
+        public String parentDir() {
+            return ArchiveBrowseUtil.parentDirOf(entryPath);
+        }
+
+        public String entryName() {
+            return ArchiveBrowseUtil.entryNameOf(entryPath);
+        }
     }
 
     private final Map<String, ArchiveParent> archiveParents = new HashMap<>();
@@ -4051,17 +4059,36 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         return false;
     }
 
-    /**
-     * Steps out of an archive that is currently open at its root. A staged
-     * archive is a temp copy of an entry that lives somewhere else (a nested
-     * zip, an entry opened from another archive), so history is the only
-     * sensible destination; a plain archive goes to the folder holding it.
-     */
     public void leaveArchive(File zipFile, boolean pane1) {
+        leaveArchive(zipFile, pane1, null);
+    }
+
+    /**
+     * Steps out of an archive that is currently open at its root. Nested archives
+     * return directly to the parent archive's exact subfolder recorded in
+     * {@link ArchiveParent}; other staged archives fall back to pane history,
+     * and plain archives return to their containing directory.
+     */
+    public void leaveArchive(File zipFile, boolean pane1, @Nullable String blinkName) {
         if (zipFile == null) return;
+        ArchiveParent parent = archiveParentOf(zipFile.getAbsolutePath());
+        if (parent != null && parent.outerZip() != null && parent.outerZip().exists()) {
+            String parentDir = parent.parentDir();
+            String entryName = parent.entryName();
+            String highlight = (blinkName != null && !blinkName.isEmpty())
+                    ? (!entryName.isEmpty() ? entryName : blinkName)
+                    : null;
+            boolean synced = navigation.syncBackToArchive(pane1, zipFile, parent.outerZip(), parentDir);
+            loadZipFolderInPane(parent.outerZip(), parentDir, pane1, !synced,
+                    highlight != null ? () -> focusAndBlinkItem(pane1, highlight) : null);
+            return;
+        }
         if (isStagedArchive(zipFile) && navigateBack(pane1)) return;
         File outer = zipFile.getParentFile();
-        if (outer != null) loadFolderInPane(outer, pane1);
+        if (outer != null) {
+            loadFolderInPane(outer, pane1);
+            if (blinkName != null && !blinkName.isEmpty()) focusAndBlinkItem(pane1, blinkName);
+        }
     }
 
     public MainFilesArrayAdapter getCurrentFilesAdapter() {
