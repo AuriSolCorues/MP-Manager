@@ -117,7 +117,9 @@ public final class ApkValidator {
                     }
                 } catch (IOException ex) {
                     throw ex;
-                } catch (Exception ignored) {
+                } catch (RuntimeException ex) {
+                    throw new IOException("Failed to verify resource 0x"
+                            + Integer.toHexString(id) + ": " + ex);
                 }
             }
         }
