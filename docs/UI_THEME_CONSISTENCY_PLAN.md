@@ -55,7 +55,7 @@ screen-wide theme, accessibility or restoration acceptance.
 | --- | --- | --- |
 | A — common UI | Fields, scaffolds, ThemeDialogs, popup/feedback, search history, marquee motion gates | Remaining common utilities and feedback contracts; broader overlay/accessibility review |
 | B — settings | EditorSettings, MainSettings and Dex Settings chrome; unified settings row coverage | Preference rows and remaining settings; activity-monitor integration blocked (historical §8.20) |
-| C — file/APK dialogs | Split/merge, command profiles, entry/bookmark/search/property/FTP dialogs; signing/archive managers, Open With, hardening, nine-patch and log-injection dialogs | Runtime review of compile-only migrations; natural-sort preview/execution, clone/signing appearance, Open With customizer/small-width and drawer gestures |
+| C — file/APK dialogs | Split/merge, command profiles, entry/bookmark/search/property/FTP dialogs; signing/archive managers, Open With, hardening, nine-patch and log-injection dialogs; Jiagu dump/unpack dialogs (current slice) | Runtime review of compile-only migrations; natural-sort preview/execution, clone/signing appearance, Open With customizer/small-width and drawer gestures; Jiagu unpack message dialogs on a crafted protected APK |
 | D — tools/databases | DatabaseOpen and SQLite/H2/Realm/key-value dialog/field migrations; Realm/H2/key-value app-font chrome; SQLite schema font/targets; SQLite viewer font/search/targets; SQLite query font/action targets; SetEdit dialogs and Logcat Settings dialog; StorageManager delete dialogs and page/cache chrome; PartitionDumper dialogs; Logcat page chrome; SetEdit page chrome; StorageManager auto-clear progress dialog; PartitionDumper dump/flash flows; PartitionDumper dump-confirmation picker flow; KV viewer page/dialog chrome and restoration; H2 viewer page/dialog chrome and restoration; Realm viewer page/dialog chrome and restoration; SQLite viewer page/dialog chrome and restoration; PartitionDumper flash image-picker flow (current slice) | — |
 | E — editor/dex | Rename/search/build/switcher controls, class viewer, paged-editor dialogs and save safety; flowchart export | Remaining DexTools/TranslationMode/editor chrome; status-strip jump/EOL/charset, Smali actions, AXML/hex comparison tokens and selection/scroll restoration |
 | F — web/native/remaining | Existing shared foundations available | WebPreviewUiHelper/Studio/ProjectFileExplorer; native inspector toolbar, fields/actions, localization, saved path/tab/search and dialog rendering |
@@ -178,28 +178,29 @@ selection/drafts and save/discard behavior. Do not claim unexecuted matrix cover
 
 ## 5. Latest checkpoint
 
-Current slice: PartitionDumper flash image-picker flow (test coverage;
-production picker/confirm dialogs were migrated in the preceding
-PartitionDumper commit). Earlier SQLite/Realm/H2/KV viewer, PartitionDumper,
-SetEdit/Logcat page and StorageManager checkpoints are preserved in Git
-history, as is the SetEdit/Logcat-dialog checkpoint in commit `540ec5a4`.
+Current slice: Jiagu dump/unpack dialogs. Earlier PartitionDumper,
+SQLite/Realm/H2/KV viewer, SetEdit/Logcat page and StorageManager checkpoints
+are preserved in Git history, as is the SetEdit/Logcat-dialog checkpoint in
+commit `540ec5a4`.
 
 - Build: `.\gradlew.bat :app:assembleLiteDebug :app:assembleLiteDebugAndroidTest -PeditorRegressionBuild --console=plain` — exit 0, **BUILD SUCCESSFUL in 5s** (169 actionable tasks; 8 executed).
-- API 31 (`medium_phone_2(AVD) - 12`): `.\gradlew.bat :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.dumper.PartitionDumperDialogsInstrumentedTest" --console=plain` — exit 0, **5 tests passed, 0 failures, 0 skipped** (build successful in 1m 46s). Report: `app/build/reports/androidTests/connected/debug/flavors/lite/io.github.abdurazaaqmohammed.feature.dumper.PartitionDumperDialogsInstrumentedTest.html`.
+- API 31 (`medium_phone_2(AVD) - 12`): `.\gradlew.bat :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.apk.JiaguDialogsInstrumentedTest" --console=plain` — exit 0, **2 tests passed, 0 failures, 0 skipped** (build successful in 41s). Report: `app/build/reports/androidTests/connected/debug/flavors/lite/io.github.abdurazaaqmohammed.feature.apk.JiaguDialogsInstrumentedTest.html`.
 - Verified app/test APK IDs are `io.github.abdurazaaqmohammed.MPManager.editorregression` and `io.github.abdurazaaqmohammed.MPManager.editorregression.test`. `git diff --check` passed.
 
-Coverage drives the real flash entry point (`showFlashDialog`) on
-light+custom-font and black+default-font combinations (with the light
-default-font run first to capture emphasis): the image picker's path dialog
-navigates to a fixture directory, clicking the image row runs the real inspect
-path to the flash-confirm dialog (exact review body, no risk checkbox for the
-zero-size unknown-type target, Flash enabled with the Dead Man guard pref
-disabled, shared dialog font chrome), and cancelling leaves the picked image
-bytes unchanged with nothing flashed. Successful root dump/flash,
-sparse/unsparse branches, accents/theme packs/system theme, large-font,
-narrow/landscape, IME, RTL beyond the existing Arabic regression, and real
-TalkBack acceptance remain outside this slice. Wave D now has no outstanding
-slice-level scope beyond those cross-wave gates.
+Coverage verifies the Jiagu dump dialog across light/dark/black themes with
+default and bundled app fonts on whichever branch this device takes (the
+emulator reports no root for the app, so the root-required dialog was driven:
+exact title/message, shared dialog font chrome, 48dp OK). The main-form branch
+code is migrated identically (builder-context fields with app font, pick
+button, intentional monospace log view, app-picker dialog) but was not
+executed here, and a valid dump is never started. All four Jiagu unpack
+message dialogs now use `BaseDialog` + `DialogUtil.showHorizontal` with shared
+chrome; the unpack entry point was driven with a plain zip lacking a manifest,
+surfacing the shared ErrorUtil dialog, while the Jiagu-specific message
+dialogs need a crafted protected APK and remain unexecuted. Successful root
+dump/unpack/signing flows, accents/theme packs/system theme, large-font,
+narrow/landscape, IME, RTL and real TalkBack acceptance remain outside this
+slice.
 
 Keep this section to the latest implementation/verification result. Preserve older
 details in Git history instead of growing another running log.
