@@ -148,6 +148,26 @@ intake in the roadmap. Its remote long-form plan additions must be reconciled in
 this compact inventory when syncing main; preserve the history archive and this
 checkout's latest StorageManager checkpoint. Code adoption gates above remain open.
 
+### PR review intake — 2026-12-12
+
+Cohort #221–#239 reviewed 2026-12-12: 15 merged after repair, 4 held
+(#222, #224, #236, #238). Findings, merge order and unblock conditions are in
+[PR_REVIEW_2026-12-12.md](PR_REVIEW_2026-12-12.md). Merged surfaces enter the
+waves below with adoption gates open; held PRs' UI enters when they land.
+
+| Wave | Incoming scope (landed features; adoption pending) | Adoption / restoration gate |
+| --- | --- | --- |
+| C | #221 search-within-results dialog (header button, mode query, snippet subtitles); #226 nine-patch padding fields + dashed content overlay; #229/#230 hardening branch-padding/debug-guard checkboxes; #233 log-level selector | #221 refined-state restore across dialog recreation, builder-context/`MpFields`/IME/large-font (raw checkboxes and dropdown today); #226 hardcoded canvas green vs light/black, IME focus traversal in scroll body; #229/#230 bounded-scroll viewport with two added rows at large font (longest labels wrap taller than the viewport in short narrow windows — see review report); #233 platform spinner to `MpFields.exposedSelect`, label association, selection restoration |
+| E | #228 paged-editor page-bar toggle (hidden by default) + subtitle counter; #234 access-flag editor; #237 annotation editor; #239 archive write-back relay | #228 checked-state/TalkBack announcement, short-page discoverability; #234/#237 dialog scroll bounds at large font, unbounded member-row scaling, annotation `EditText` input type/length; #239 `STATE_MODIFIED` recreation restore and archive prompt/signing path |
+| F | #227 comic tune button + fit/spacing options dialog; #232 HTTP choose-folder picker host + Copy/New PIN row | #227 header crowding at narrow widths, slider step announcements; #232 picker theme/host context, `restoreLastPath` precedence over typed root, PIN row targets/RTL and sensitive-clipboard behavior, recreation with picker open |
+
+No new screen: #223 (resolver), #225 (archive search perf), #231/#235 (widened
+method-editor text form). Pending intake when unblocked: #222/#224 batch/AXML
+replace dialogs and right-menu items (Wave C; built on raw builders),
+#236 Rive viewer/thumbnails/`rive` icon kind (Waves F/C/A), #238 settings
+channel cards and root-page rewrite, menu-customizer grid and batch-extract
+dialog (Waves B/C).
+
 ## 4. Verification per slice
 
 Choose the smallest evidence path that checks the changed behavior and its boundary.
