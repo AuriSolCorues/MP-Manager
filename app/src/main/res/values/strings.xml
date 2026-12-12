@@ -1648,6 +1648,10 @@ Strings are sent to the external service you configured.</string>
     <string name="native_required">Native tools required</string>
     <string name="native_need_download">This feature needs native binaries (~%1$s MB download). Download now?</string>
     <string name="download">Download</string>
+    <string name="framework_download_title">Download framework resources</string>
+    <string name="framework_download_message">Decompiling needs framework resources for this Android version (~2.4 MB), downloaded once.</string>
+    <string name="framework_download_failed">Framework download failed. Check your connection and try again.</string>
+    <string name="framework_continue_without">Continue without</string>
     <string name="native_pack_server">Tool pack server</string>
     <string name="native_pack_msg">Base URL hosting packs.json plus the pack zips. Leave empty for the default.</string>
     <string name="native_downloading">Downloading native tools</string>

@@ -1215,21 +1215,6 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
 
         requestPermissionLauncher = registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> { });
 
-        // Frameworks are only needed by the APK tools, and the first copy is tens of
-        // megabytes of raw-resource I/O. It starts after the first frame is up, on a
-        // background-priority thread, so it never competes with the startup listing.
-        runWhenIdle(() -> AppExecutors.io().execute(() -> {
-            int prevPrio = Process.getThreadPriority(Process.myTid());
-            try {
-                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
-                io.github.abdurazaaqmohammed.feature.apk.FrameworkExtractor.extractAllMissing(this);
-            } finally {
-                Process.setThreadPriority(prevPrio);
-            }
-            // NOTE: setupPullToRefresh() must run on the main thread; it is
-            // called from onCreate below (moved: was a WrongThread call here).
-        }));
-
         handler = new Handler(Looper.getMainLooper());
         drawerLayout = findViewById(R.id.drawer_layout);
         batteryMonitorText = findViewById(R.id.batteryMonitorText);
