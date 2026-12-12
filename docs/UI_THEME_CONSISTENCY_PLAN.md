@@ -58,7 +58,7 @@ screen-wide theme, accessibility or restoration acceptance.
 | C — file/APK dialogs | Split/merge, command profiles, entry/bookmark/search/property/FTP dialogs; signing/archive managers, Open With, hardening, nine-patch and log-injection dialogs; Jiagu dump/unpack dialogs (current slice) | Runtime review of compile-only migrations; natural-sort preview/execution, clone/signing appearance, Open With customizer/small-width and drawer gestures; Jiagu unpack message dialogs on a crafted protected APK |
 | D — tools/databases | DatabaseOpen and SQLite/H2/Realm/key-value dialog/field migrations; Realm/H2/key-value app-font chrome; SQLite schema font/targets; SQLite viewer font/search/targets; SQLite query font/action targets; SetEdit dialogs and Logcat Settings dialog; StorageManager delete dialogs and page/cache chrome; PartitionDumper dialogs; Logcat page chrome; SetEdit page chrome; StorageManager auto-clear progress dialog; PartitionDumper dump/flash flows; PartitionDumper dump-confirmation picker flow; KV viewer page/dialog chrome and restoration; H2 viewer page/dialog chrome and restoration; Realm viewer page/dialog chrome and restoration; SQLite viewer page/dialog chrome and restoration; PartitionDumper flash image-picker flow (current slice) | — |
 | E — editor/dex | Rename/search/build/switcher controls, class viewer, paged-editor dialogs and save safety; flowchart export; DexTools dialogs (current slice) | Remaining TranslationMode/editor chrome; status-strip jump/EOL/charset, Smali actions, AXML/hex comparison tokens and selection/scroll restoration |
-| F — web/native/remaining | Existing shared foundations available | WebPreviewUiHelper/Studio/ProjectFileExplorer; native inspector toolbar, fields/actions, localization, saved path/tab/search and dialog rendering |
+| F — web/native/remaining | Existing shared foundations available; boot/payload inspect dialogs (current slice) | WebPreviewUiHelper/Studio/ProjectFileExplorer; native inspector toolbar, fields/actions, localization, saved path/tab/search and dialog rendering |
 
 Recent database evidence is in historical §§8.152–8.188. The signing branch matrix
 and validation gate are in §§8.108–8.148; paged-editor save/session fixes are in
@@ -178,30 +178,29 @@ selection/drafts and save/discard behavior. Do not claim unexecuted matrix cover
 
 ## 5. Latest checkpoint
 
-Current slice: DexTools dialogs. Earlier Jiagu, PartitionDumper flash-picker,
-SQLite/Realm/H2/KV viewer, SetEdit/Logcat page and StorageManager checkpoints
-are preserved in Git history, as is the SetEdit/Logcat-dialog checkpoint in
-commit `540ec5a4`.
+Current slice: BootInspect/Payload dialogs. Earlier DexTools, Jiagu,
+PartitionDumper flash-picker, SQLite/Realm/H2/KV viewer, SetEdit/Logcat page
+and StorageManager checkpoints are preserved in Git history, as is the
+SetEdit/Logcat-dialog checkpoint in commit `540ec5a4`.
 
 - Build: `.\gradlew.bat :app:assembleLiteDebug :app:assembleLiteDebugAndroidTest -PeditorRegressionBuild --console=plain` — exit 0, **BUILD SUCCESSFUL in 6s** (169 actionable tasks; 8 executed).
-- API 31 (`medium_phone_2(AVD) - 12`): `.\gradlew.bat :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.dex.DexToolsDialogsInstrumentedTest" --console=plain` — exit 0, **2 tests passed, 0 failures, 0 skipped** (build successful in 1m 9s). Report: `app/build/reports/androidTests/connected/debug/flavors/lite/io.github.abdurazaaqmohammed.feature.dex.DexToolsDialogsInstrumentedTest.html`.
+- API 31 (`medium_phone_2(AVD) - 12`): `.\gradlew.bat :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.payload.BootPayloadDialogsInstrumentedTest" --console=plain` — exit 0, **2 tests passed, 0 failures, 0 skipped** (build successful in 1m 39s). Report: `app/build/reports/androidTests/connected/debug/flavors/lite/io.github.abdurazaaqmohammed.feature.payload.BootPayloadDialogsInstrumentedTest.html`.
 - Verified app/test APK IDs are `io.github.abdurazaaqmohammed.MPManager.editorregression` and `io.github.abdurazaaqmohammed.MPManager.editorregression.test`. `git diff --check` passed.
 
-Coverage verifies DexTools dialogs across light/dark/black themes with
-default and bundled app fonts over a MainActivity host: the dex options
-single-choice dialog (exact 11 options) into the string-replace form
-(outlined find/replace fields, MaterialCheckBox match-case at 48dp, shared
-dialog font chrome), the string-decrypt form (exact description, outlined
-method field), and the anti-confuse form (exact description), each cancelled
-without invoking any action. All ten DexTools dialog sites (ARSC open-with,
-dex options, multi-dex picker, dex properties result, string-replace form and
-result, decrypt form and result, anti-confuse form and result) now use
-`BaseDialog` with builder-context content, `DialogUtil.showHorizontal` and
-shared `applyDialogChrome` font treatment; the multi-dex picker's dismiss
-and confirm contracts were verified with a toggled selection. Replace/decrypt/
-scan/merge execution, TranslationMode/editor chrome, accents/theme
-packs/system theme, large-font, narrow/landscape, IME, RTL and real TalkBack
-acceptance remain outside this slice.
+Coverage verifies the boot repack prompt and payload dialogs across
+light/dark/black themes with default and bundled app fonts over a
+MainActivity host: a synthetically registered boot session dirtied on disk
+prompts with exact title/message and shared dialog font chrome, and cancelling
+retakes the snapshot (dirty clears) leaving the original image untouched; the
+payload dialog runs on synthetic PayloadInfo/entries (summary, outlined search
+field, partition rows with app-font bold titles and focusable descriptions,
+row-actions dialog, copy-hash branch evidenced by its toast since this
+emulator returns null clipboard reads, and the exact manifest-info dialog).
+All four dialogs now use `BaseDialog` with builder-context content,
+`DialogUtil.showHorizontal` and shared `applyDialogChrome` font treatment.
+Extraction, repacking, successful root flows, accents/theme packs/system
+theme, large-font, narrow/landscape, IME, RTL and real TalkBack acceptance
+remain outside this slice.
 
 Keep this section to the latest implementation/verification result. Preserve older
 details in Git history instead of growing another running log.
