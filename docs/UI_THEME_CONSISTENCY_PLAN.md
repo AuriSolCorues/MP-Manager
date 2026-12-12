@@ -56,7 +56,7 @@ screen-wide theme, accessibility or restoration acceptance.
 | A — common UI | Fields, scaffolds, ThemeDialogs, popup/feedback, search history, marquee motion gates | Remaining common utilities and feedback contracts; broader overlay/accessibility review |
 | B — settings | EditorSettings, MainSettings and Dex Settings chrome; unified settings row coverage | Preference rows and remaining settings; activity-monitor integration blocked (historical §8.20) |
 | C — file/APK dialogs | Split/merge, command profiles, entry/bookmark/search/property/FTP dialogs; signing/archive managers, Open With, hardening, nine-patch and log-injection dialogs | Runtime review of compile-only migrations; natural-sort preview/execution, clone/signing appearance, Open With customizer/small-width and drawer gestures |
-| D — tools/databases | DatabaseOpen and SQLite/H2/Realm/key-value dialog/field migrations; Realm/H2/key-value app-font chrome; SQLite schema font/targets; SQLite viewer font/search/targets; SQLite query font/action targets; SetEdit dialogs and Logcat Settings dialog; StorageManager delete dialogs and page/cache chrome; PartitionDumper dialogs; Logcat page chrome; SetEdit page chrome; StorageManager auto-clear progress dialog; PartitionDumper dump/flash flows; PartitionDumper dump-confirmation picker flow; KV viewer page/dialog chrome and restoration; H2 viewer page/dialog chrome and restoration; Realm viewer page/dialog chrome and restoration (current slice) | Database page/scaffold adoption and selected tab/query/scroll/edit draft restoration for the remaining viewers; PartitionDumper flash image-picker flow |
+| D — tools/databases | DatabaseOpen and SQLite/H2/Realm/key-value dialog/field migrations; Realm/H2/key-value app-font chrome; SQLite schema font/targets; SQLite viewer font/search/targets; SQLite query font/action targets; SetEdit dialogs and Logcat Settings dialog; StorageManager delete dialogs and page/cache chrome; PartitionDumper dialogs; Logcat page chrome; SetEdit page chrome; StorageManager auto-clear progress dialog; PartitionDumper dump/flash flows; PartitionDumper dump-confirmation picker flow; KV viewer page/dialog chrome and restoration; H2 viewer page/dialog chrome and restoration; Realm viewer page/dialog chrome and restoration; SQLite viewer page/dialog chrome and restoration (current slice) | PartitionDumper flash image-picker flow |
 | E — editor/dex | Rename/search/build/switcher controls, class viewer, paged-editor dialogs and save safety; flowchart export | Remaining DexTools/TranslationMode/editor chrome; status-strip jump/EOL/charset, Smali actions, AXML/hex comparison tokens and selection/scroll restoration |
 | F — web/native/remaining | Existing shared foundations available | WebPreviewUiHelper/Studio/ProjectFileExplorer; native inspector toolbar, fields/actions, localization, saved path/tab/search and dialog rendering |
 
@@ -178,38 +178,32 @@ selection/drafts and save/discard behavior. Do not claim unexecuted matrix cover
 
 ## 5. Latest checkpoint
 
-Current slice: Realm viewer page/dialog chrome and recreation restoration.
-Earlier H2/KV viewer, PartitionDumper, SetEdit/Logcat page and StorageManager
-checkpoints are preserved in Git history, as is the SetEdit/Logcat-dialog
-checkpoint in commit `540ec5a4`.
+Current slice: SQLite viewer page/dialog chrome and recreation restoration.
+Earlier Realm/H2/KV viewer, PartitionDumper, SetEdit/Logcat page and
+StorageManager checkpoints are preserved in Git history, as is the
+SetEdit/Logcat-dialog checkpoint in commit `540ec5a4`.
 
-- Build: `.\gradlew.bat :app:assembleLiteDebug :app:assembleLiteDebugAndroidTest -PeditorRegressionBuild --console=plain` — exit 0, **BUILD SUCCESSFUL in 5s** (169 actionable tasks; 8 executed).
-- API 31 (`medium_phone_2(AVD) - 12`): `.\gradlew.bat :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.database.realm.RealmPageInstrumentedTest" --console=plain` — exit 0, **2 tests passed, 0 failures, 0 skipped** (build successful in 44s). Report: `app/build/reports/androidTests/connected/debug/flavors/lite/io.github.abdurazaaqmohammed.feature.database.realm.RealmPageInstrumentedTest.html`.
-- Regression on the same device: existing `RealmAddPromptsInstrumentedTest` — exit 0, **6 tests passed, 0 failures, 0 skipped** (build successful in 2m 4s).
+- Build: `.\gradlew.bat :app:assembleLiteDebug :app:assembleLiteDebugAndroidTest -PeditorRegressionBuild --console=plain` — exit 0, **BUILD SUCCESSFUL in 6s** (169 actionable tasks; 8 executed).
+- API 31 (`medium_phone_2(AVD) - 12`): `.\gradlew.bat :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.sqlite.SqlitePageInstrumentedTest" --console=plain` — exit 0, **2 tests passed, 0 failures, 0 skipped** (build successful in 35s). Report: `app/build/reports/androidTests/connected/debug/flavors/lite/io.github.abdurazaaqmohammed.feature.sqlite.SqlitePageInstrumentedTest.html`.
+- Regressions on the same device: existing `SqliteTablePickerInstrumentedTest` and `SqliteCellEditorInstrumentedTest` — exit 0 each (build successful in 23s and 24s).
 - Verified app/test APK IDs are `io.github.abdurazaaqmohammed.MPManager.editorregression` and `io.github.abdurazaaqmohammed.MPManager.editorregression.test`. `git diff --check` passed.
 
-Coverage verifies Realm page chrome across light/dark/black themes with
-default and bundled app fonts: toolbar title/subtitle, class picker and schema
-buttons (compact pill removed), info text, 48dp Save action, page controls,
-explicit header/cell text colors with app-font headers, focusable data rows
-with joined-cell descriptions, and intentional monospace cell data. The five
-raw `MaterialAlertDialogBuilder` sites (open failure, class picker, clear/
-delete-class confirmations, errors) now use `BaseDialog` +
-`DialogUtil.showHorizontal`, and every Realm dialog (row form, row actions,
-delete confirmation, schema sheet and its add-class button, class actions,
-add-class/add-field prompts, saving/saved results, leave confirmation) shares
-`applyDialogChrome` font treatment. Recreation verified on a two-class
-fixture: horizontal/vertical scroll is now saved and restored deferred until
-the rebuilt table measures, a draft row inserted through the real form
-survives two recreations (class/page/scroll/dirty on page one, then class and
-page two with the draft row), and the real save flow writes the exact draft
-back to the fixture Realm. `onDestroy` now closes the Realm editor on its
-dbExecutor thread (Realm instances are thread-confined) and waits for that
-before shutdown so a recreated instance can reopen the working copy. The
-remaining database viewers' page/scaffold adoption and restoration, the flash
-image picker, successful root flows, accents/theme packs/system theme,
-large-font, narrow/landscape, IME, RTL and real TalkBack acceptance remain
-outside this slice.
+Coverage verifies SQLite page chrome across light/dark/black themes with
+default and bundled app fonts: toolbar title/subtitle, Data/Structure/Info tab
+labels, table picker and Save actions (compact pills removed, 48dp retained),
+schema/SQL/tools icon descriptions, outlined search, info text, page controls,
+and intentional monospace numeric/page data. Every SQLite dialog now goes
+through a `showDialog` helper applying shared `applyDialogChrome` font
+treatment (including the manually created dependency, cell/blob editor, row
+form and saving dialogs). Recreation verified on a two-table fixture: selected
+tab is now saved and restored (previously always Data), horizontal/vertical
+scroll is saved and restored deferred until the rebuilt table measures, and
+table/page/search-filter/sort/dirty restoration survives two recreations with
+a draft row inserted through the real form, followed by the real save flow
+(SQLite reports success by toast and clears dirty) writing the exact draft
+back to the fixture database. The flash image picker, successful root flows,
+accents/theme packs/system theme, large-font, narrow/landscape, IME, RTL and
+real TalkBack acceptance remain outside this slice.
 
 Keep this section to the latest implementation/verification result. Preserve older
 details in Git history instead of growing another running log.
