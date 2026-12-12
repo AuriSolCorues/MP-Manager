@@ -72,6 +72,31 @@ public final class RootBackend implements PrivilegeBackend, ShellCap, FileOpsCap
         }
     }
 
+    /** Cached tri-state only: never execs su. Null while no probe completed definitively. */
+    @Override
+    public Boolean peekAvailable(Context context) {
+        try {
+            RootManager rm = RootManager.getInstance(context);
+            if (!rm.isRootMode()) return Boolean.FALSE;
+            return rm.peekRootAvailable();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Cached tri-state only: channel switch first, then the root peek. */
+    @Override
+    public Boolean peekAuthorized(Context context) {
+        try {
+            if (!PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.ROOT)) {
+                return Boolean.FALSE;
+            }
+            return peekAvailable(context);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     @Override
     public ShellSession openShell() {
         return RootSessions.shell();

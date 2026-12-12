@@ -30,10 +30,13 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs;
 import io.github.abdurazaaqmohammed.data.prefs.WorkingModePrefs;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.privilege.api.ShellProgress;
 import io.github.abdurazaaqmohammed.privilege.internal.ShizukuManager;
 import io.github.abdurazaaqmohammed.privilege.internal.PrivilegedInstaller;
@@ -75,29 +78,136 @@ public final class PrivilegeManager {
      * Registry-driven shell channel (priority ROOT &gt; DHIZUKU &gt; SHIZUKU,
      * each gated by its channel switch): the highest-priority authorized
      * backend implementing {@link ShellCap} serves the command. Falls back
-     * to the legacy Shizuku session (the explicit-error FallbackBackend
-     * handles the nothing-authorized case). Invalidated when channel
-     * switches or grants change.
+     * to the legacy Shizuku session when no backend is authorized.
+     * Invalidated when channel switches or grants change.
+     *
+     * <p><b>Peek-only, never blocks:</b> resolution reads cached tri-state
+     * availability only ({@link Registry#forCapabilityPeeked}) — no
+     * {@code su} exec and no binder init on the caller's thread, so this
+     * is safe on the main thread. When an enabled channel's availability
+     * is still unknown, an async probe is kicked on the IO pool and the
+     * current fallback session is returned immediately; the probe swaps
+     * in the real backend session when it completes definitively. IO
+     * callers that must resolve synchronously use {@link #shellBlocking()}.
      */
     public static ShellSession shell() {
         ShellSession cached = cachedShell;
         if (cached != null) return cached;
-        PrivilegeBackend backend = Registry.forCapability(
-                io.github.ratul.topactivity.App.getInstance(), ShellCap.class);
-        ShellSession session = (backend instanceof ShellCap)
-                ? ((ShellCap) backend).openShell()
-                : LegacyShellSession.INSTANCE;
-        cachedShell = session;
-        return session;
+        synchronized (SHELL_LOCK) {
+            cached = cachedShell;
+            if (cached != null) return cached;
+            Context app = io.github.ratul.topactivity.App.getInstance();
+            PrivilegeBackend backend = app == null ? null
+                    : Registry.forCapabilityPeeked(app, ShellCap.class);
+            if (backend instanceof ShellCap) {
+                cachedShell = ((ShellCap) backend).openShell();
+                return cachedShell;
+            }
+            if (app != null && hasUnknownEnabledShellChannel(app)) {
+                kickOffShellProbe(app);
+            }
+            cachedShell = LegacyShellSession.INSTANCE;
+            return cachedShell;
+        }
     }
 
-    /** Drops the cached registry decisions (call after channel/grant changes). */
+    /**
+     * Blocking counterpart of {@link #shell()} for IO-thread callers that
+     * need resolution now: probes through {@link Registry#forCapability},
+     * which may exec {@code su} (up to its probe timeout) and initialize
+     * the Dhizuku binder on the calling thread. Never call on the main
+     * thread.
+     */
+    public static ShellSession shellBlocking() {
+        ShellSession cached = cachedShell;
+        if (cached != null && cached != LegacyShellSession.INSTANCE) return cached;
+        synchronized (SHELL_LOCK) {
+            cached = cachedShell;
+            if (cached != null && cached != LegacyShellSession.INSTANCE) return cached;
+            Context app = io.github.ratul.topactivity.App.getInstance();
+            PrivilegeBackend backend = app == null ? null
+                    : Registry.forCapability(app, ShellCap.class);
+            cachedShell = (backend instanceof ShellCap)
+                    ? ((ShellCap) backend).openShell()
+                    : LegacyShellSession.INSTANCE;
+            return cachedShell;
+        }
+    }
+
+    /**
+     * Drops the cached shell routing decision (call after channel/grant
+     * changes). Per-backend availability peeks are deliberately not
+     * cleared: they are tri-state caches refreshed by their own probes,
+     * so a just-granted Dhizuku peek survives routing invalidation —
+     * force re-init explicitly via {@link Dhizuku#invalidateCache()} when
+     * needed.
+     */
     public static void invalidateRouting() {
-        cachedShell = null;
-        Dhizuku.invalidateCache();
+        synchronized (SHELL_LOCK) {
+            cachedShell = null;
+        }
+    }
+
+    /** True when an enabled shell channel has no definitive peek yet (probe worthwhile). */
+    private static boolean hasUnknownEnabledShellChannel(Context app) {
+        try {
+            if (PrivilegeChannelPrefs.enabled(app, PrivilegeChannelPrefs.Channel.ROOT)
+                    && Root.peekRootAvailable(app) == null) return true;
+            if (PrivilegeChannelPrefs.enabled(app, PrivilegeChannelPrefs.Channel.DHIZUKU)
+                    && (Dhizuku.peekAvailable() == null
+                            || (Boolean.TRUE.equals(Dhizuku.peekAvailable())
+                                    && Dhizuku.peekGranted() == null))) return true;
+            if (PrivilegeChannelPrefs.enabled(app, PrivilegeChannelPrefs.Channel.SHIZUKU)
+                    && (Shizuku.peekRunningCached() == null
+                            || (Boolean.TRUE.equals(Shizuku.peekRunningCached())
+                                    && Shizuku.peekPermissionCached() == null))) return true;
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    /** Single-flight IO probe of enabled shell channels; swaps in the real session on a definitive peek. */
+    private static void kickOffShellProbe(Context app) {
+        if (!shellProbeInFlight.compareAndSet(false, true)) return;
+        try {
+            AppExecutors.io().execute(() -> {
+                try {
+                    if (PrivilegeChannelPrefs.enabled(app, PrivilegeChannelPrefs.Channel.ROOT)) {
+                        Root.probeRootAvailable(app);
+                    }
+                    if (PrivilegeChannelPrefs.enabled(app, PrivilegeChannelPrefs.Channel.DHIZUKU)) {
+                        Dhizuku.probeAvailable(app);
+                        Dhizuku.probePermissionGranted(app);
+                    }
+                    if (PrivilegeChannelPrefs.enabled(app, PrivilegeChannelPrefs.Channel.SHIZUKU)) {
+                        Shizuku.probeRunning();
+                        Shizuku.probePermission();
+                    }
+                    PrivilegeBackend backend = Registry.forCapabilityPeeked(app, ShellCap.class);
+                    if (backend instanceof ShellCap) {
+                        synchronized (SHELL_LOCK) {
+                            // Never clobber a real session a concurrent
+                            // shellBlocking() already cached.
+                            if (cachedShell == null || cachedShell == LegacyShellSession.INSTANCE) {
+                                cachedShell = ((ShellCap) backend).openShell();
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    shellProbeInFlight.set(false);
+                }
+            });
+        } catch (Throwable rejected) {
+            shellProbeInFlight.set(false);
+        }
     }
 
     private static volatile ShellSession cachedShell;
+
+    private static final Object SHELL_LOCK = new Object();
+
+    private static final AtomicBoolean shellProbeInFlight = new AtomicBoolean(false);
 
     /** Sessions (M3 contract; routed through the registry channel priority). */
     public static ShellSession shizuku() {
@@ -244,7 +354,13 @@ public final class PrivilegeManager {
 
         public static boolean isRunning() { return ShizukuManager.isRunning(); }
 
+        /** Blocking tri-state probe (IO threads): null = transient failure, cache stays unknown. */
+        public static Boolean probeRunning() { return ShizukuManager.probeRunning(); }
+
         public static boolean hasPermission() { return ShizukuManager.hasPermission(); }
+
+        /** Blocking tri-state probe (IO threads): null = transient failure, cache stays unknown. */
+        public static Boolean probePermission() { return ShizukuManager.probePermission(); }
 
         public static Boolean peekRunningCached() { return ShizukuManager.peekRunningCached(); }
 
