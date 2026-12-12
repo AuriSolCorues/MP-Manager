@@ -1101,7 +1101,8 @@ public class EntryDialogs {
         pm.show();
         SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(context);
         AppExecutors.io().execute(() -> {
-
+            final File[] outerStageRef = new File[1];
+            try {
                 List<File> sources = new ArrayList<>();
                 if (multi) {
                     for (int i : state.selectedPositions()) sources.add((File) values[i]);
@@ -1145,6 +1146,7 @@ public class EntryDialogs {
                     if (anyNeedStage) {
                         try {
                             compressStageTmp = new File(context.getCacheDir(), "compress_stage_" + System.currentTimeMillis());
+                            outerStageRef[0] = compressStageTmp;
                             //noinspection ResultOfMethodCallIgnored
                             compressStageTmp.mkdirs();
                             readableSources = new ArrayList<>();
@@ -1169,6 +1171,7 @@ public class EntryDialogs {
                         if (compressStageTmp == null) {
                             compressStageTmp = new File(context.getCacheDir(),
                                     "compress_stage_" + System.currentTimeMillis());
+                            outerStageRef[0] = compressStageTmp;
                             //noinspection ResultOfMethodCallIgnored
                             compressStageTmp.mkdirs();
                         }
@@ -1182,6 +1185,7 @@ public class EntryDialogs {
                     if (compressStageTmp == null) {
                         compressStageTmp = new File(context.getCacheDir(),
                                 "compress_stage_" + System.currentTimeMillis());
+                        outerStageRef[0] = compressStageTmp;
                         //noinspection ResultOfMethodCallIgnored
                         compressStageTmp.mkdirs();
                     }
@@ -1192,6 +1196,7 @@ public class EntryDialogs {
                 final boolean finalToRoot = outputToRoot;
                 final boolean finalToSaf = outputToSaf;
                 final File finalStageTmp = compressStageTmp;
+                outerStageRef[0] = null;
 
                 if (format.equals(".zip")) {
                     ZipParameters zipParameters = new ZipParameters();
@@ -1283,6 +1288,13 @@ public class EntryDialogs {
                         if (finalStageTmp != null) Util.deleteDir(finalStageTmp);
                     }
                 }
+            } catch (Throwable t) {
+                pm.dismiss();
+                if (outerStageRef[0] != null) Util.deleteDir(outerStageRef[0]);
+                if (!TransferCancelledException.isCancellation(t) && !pm.control().isCancelled()) {
+                    new ErrorUtil(context).showError(t instanceof Exception ex ? ex : new RuntimeException(t));
+                }
+            }
         });
     }
 }

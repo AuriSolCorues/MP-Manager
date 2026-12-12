@@ -65,6 +65,7 @@ import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 import io.github.abdurazaaqmohammed.util.svg.SvgVectorConverter;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.abdurazaaqmohammed.ui.editor.NinePatchEditorDialog;
 import io.github.abdurazaaqmohammed.util.ninepatch.NinePatchPng;
 
@@ -633,49 +634,49 @@ public class ImageViewerActivity extends BaseActivity {
                 "io.github.abdurazaaqmohammed.MPManager.provider", new File(path));
     }
 
+    private void shareOrOpenImages(String action, String title, List<Integer> positions) {
+        if (positions.isEmpty()) return;
+        try {
+            ArrayList<Uri> uris = new ArrayList<>(positions.size());
+            for (int p : positions) {
+                if (p >= 0 && p < imagePaths.size()) uris.add(getFileUri(imagePaths.get(p)));
+            }
+            if (uris.isEmpty()) return;
+            Intent intent;
+            if (uris.size() == 1) {
+                intent = new Intent(action).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (Intent.ACTION_VIEW.equals(action)) {
+                    intent.setDataAndType(uris.get(0), "image/*");
+                } else {
+                    intent.setType("image/*").putExtra(Intent.EXTRA_STREAM, uris.get(0));
+                }
+            } else {
+                String multiAction = Intent.ACTION_SEND.equals(action) ? Intent.ACTION_SEND_MULTIPLE : action;
+                intent = new Intent(multiAction)
+                        .setType("image/*")
+                        .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
+            startActivity(Intent.createChooser(intent, title));
+        } catch (Exception e) {
+            new ErrorUtil(this).showError(e);
+        }
+    }
+
     private void shareImage(int pos) {
-        if (pos < 0 || pos >= imagePaths.size()) return;
-        Uri uri = getFileUri(imagePaths.get(pos));
-        Intent intent = new Intent(Intent.ACTION_SEND)
-                .setType("image/*")
-                .putExtra(Intent.EXTRA_STREAM, uri)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivity(Intent.createChooser(intent, "Share image"));
+        shareOrOpenImages(Intent.ACTION_SEND, "Share image", java.util.Collections.singletonList(pos));
     }
 
     private void shareImages(List<Integer> positions) {
-        if (positions.isEmpty()) return;
-        ArrayList<Uri> uris = new ArrayList<>();
-        for (int p : positions) uris.add(getFileUri(imagePaths.get(p)));
-        Intent intent = new Intent(Intent.ACTION_SEND_MULTIPLE)
-                .setType("image/*")
-                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivity(Intent.createChooser(intent, "Share images"));
+        shareOrOpenImages(Intent.ACTION_SEND, positions.size() == 1 ? "Share image" : "Share images", positions);
     }
 
     private void openWithImage(int pos) {
-        if (pos < 0 || pos >= imagePaths.size()) return;
-        Uri uri = getFileUri(imagePaths.get(pos));
-        Intent intent = new Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "image/*")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivity(Intent.createChooser(intent, "Open with"));
+        shareOrOpenImages(Intent.ACTION_VIEW, "Open with", java.util.Collections.singletonList(pos));
     }
 
     private void openWithImages(List<Integer> positions) {
-        if (positions.isEmpty()) return;
-        if (positions.size() == 1) {
-            openWithImage(positions.get(0));
-            return;
-        }
-        ArrayList<Uri> uris = new ArrayList<>();
-        for (int p : positions) uris.add(getFileUri(imagePaths.get(p)));
-        Intent intent = new Intent(Intent.ACTION_VIEW)
-                .setType("image/*")
-                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivity(Intent.createChooser(intent, "Open with"));
+        shareOrOpenImages(Intent.ACTION_VIEW, "Open with", positions);
     }
 
     private boolean isJpegFile(String path) {
