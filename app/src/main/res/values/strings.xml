@@ -3687,4 +3687,25 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="nine_patch_no_chunk">This PNG has no nine-patch chunk. Only .9.png resources compiled with aapt can be edited here.</string>
     <string name="nine_patch_open_failed">Could not read the PNG: %1$s</string>
     <string name="nine_patch_write_failed">Could not write the PNG: %1$s</string>
+    <string name="err_technical_divider">─── Technical details (for developer / AI) ───</string>
+    <string name="err_title_generic">Operation failed</string>
+    <string name="err_summary_generic">An unexpected error occurred while completing this action.\nTry again, or copy the technical details below to report or troubleshoot the issue.</string>
+    <string name="err_title_permission">Access denied</string>
+    <string name="err_summary_permission">The app does not have permission to access or modify this location, or the storage is read-only.\nCheck storage permission, or verify Root / Shizuku mode in Settings.</string>
+    <string name="err_title_no_space">Not enough storage space</string>
+    <string name="err_summary_no_space">There is not enough free storage space left on the device to finish this operation.\nFree up some space and try again.</string>
+    <string name="err_title_not_found">File or folder not found</string>
+    <string name="err_summary_not_found">The target file or folder no longer exists, was moved, or was renamed.\nRefresh the list and verify the path before trying again.</string>
+    <string name="err_title_path_issue">Invalid or busy path</string>
+    <string name="err_summary_path_issue">This path has a circular symbolic link, an invalid or overly long name, or is currently locked/busy.\nCheck the path name or links, or retry without using the Recycle Bin.</string>
+    <string name="err_title_archive_format">Corrupted or unsupported file</string>
+    <string name="err_summary_archive_format">The archive, APK, or file appears damaged, uses an unsupported format, or was given a wrong password.\nVerify the file integrity or password and try again.</string>
+    <string name="err_title_network">Connection failed</string>
+    <string name="err_summary_network">Could not connect to the remote server, the connection timed out, or login credentials were rejected.\nCheck your network connection, host/port, and credentials, then retry.</string>
+    <string name="err_title_memory">File or selection too large</string>
+    <string name="err_summary_memory">The file or selected data is too large for available memory or the Android clipboard limit.\nTry processing a smaller item or closing other apps first.</string>
+    <string name="err_title_no_app">Cannot open or share file</string>
+    <string name="err_summary_no_app">No installed app can handle this file type, or Android blocked sharing directly from this location.\nInstall a compatible app or copy the file to internal storage first.</string>
+    <string name="err_title_cancelled">Operation cancelled</string>
+    <string name="err_summary_cancelled">The operation was cancelled or interrupted before finishing.\nStart it again if you still want to complete it.</string>
 </resources>
