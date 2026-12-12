@@ -150,21 +150,43 @@ public class RootManager {
         return "su";
     }
 
+    /**
+     * Blocking boolean probe kept for existing callers: {@code false} on a
+     * transient failure (throw / timeout / interrupt) for this call only.
+     * A transient failure never poisons the cache — see
+     * {@link #probeRootAvailable()}.
+     */
     public boolean isRootAvailable() {
+        return Boolean.TRUE.equals(probeRootAvailable());
+    }
+
+    /**
+     * Blocking tri-state probe for IO-thread callers (Settings probes):
+     * {@code TRUE}/{@code FALSE} only for a definitive result from a
+     * completed probe, {@code null} when the probe failed transiently
+     * (exception, 5s timeout, interrupt). Only definitive results are
+     * cached; a transient failure leaves the cache unknown so the next
+     * probe retries instead of replaying a poisoned {@code false}.
+     */
+    public Boolean probeRootAvailable() {
         Boolean cached = rootAvailable;
         if (cached != null) return cached;
-        boolean available;
+        Boolean probed;
         synchronized (rootProbeLock) {
             cached = rootAvailable;
             if (cached != null) return cached;
-            available = checkRoot();
-            rootAvailable = available;
+            probed = checkRoot();
+            if (probed == null) return null;
+            rootAvailable = probed;
         }
         notifyDocumentRootsChanged();
-        return available;
+        return probed;
     }
 
-    /** Last verified root status, or null if not yet probed. Never executes su. */
+    /**
+     * Last definitive root status, or null if no probe has completed
+     * definitively yet. Never executes su.
+     */
     public Boolean peekRootAvailable() {
         return rootAvailable;
     }
@@ -206,7 +228,13 @@ public class RootManager {
                 .getBoolean("root_extractor", false) && isRootMode();
     }
 
-    private boolean checkRoot() {
+    /**
+     * One su probe. Definitive {@code TRUE}/{@code FALSE} only when the
+     * probe completed (process exited and its output was read); {@code null}
+     * on throw, 5s timeout or interrupt so callers never cache a transient
+     * failure as "no root".
+     */
+    private Boolean checkRoot() {
         Process process = null;
         try {
             process = Runtime.getRuntime().exec(new String[]{suBinary(), "-c", "id"});
@@ -216,22 +244,22 @@ public class RootManager {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
             while (true) {
                 try {
-                    if (process.exitValue() != 0) return false;
+                    if (process.exitValue() != 0) return Boolean.FALSE;
                     break;
                 } catch (IllegalThreadStateException running) {
-                    if (System.nanoTime() >= deadline) return false;
+                    if (System.nanoTime() >= deadline) return null;
                     Thread.sleep(25);
                 }
             }
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
                 String line = reader.readLine();
-                return line != null && line.contains("uid=0");
+                return line != null && line.contains("uid=0") ? Boolean.TRUE : Boolean.FALSE;
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return false;
+            return null;
         } catch (Exception e) {
-            return false;
+            return null;
         } finally {
             if (process != null) process.destroy();
         }

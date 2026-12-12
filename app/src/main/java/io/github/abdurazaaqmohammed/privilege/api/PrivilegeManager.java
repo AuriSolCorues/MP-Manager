@@ -438,6 +438,9 @@ public final class PrivilegeManager {
 
         public static Boolean peekRootAvailable(Context context) { return RootManager.getInstance(context).peekRootAvailable(); }
 
+        /** Blocking tri-state probe (IO threads only): null = transient failure, cache stays unknown. */
+        public static Boolean probeRootAvailable(Context context) { return RootManager.getInstance(context).probeRootAvailable(); }
+
         public static boolean isRootAvailableCached(Context context) { return RootManager.getInstance(context).isRootAvailableCached(); }
 
         public static boolean isRootMode(Context context) { return RootManager.getInstance(context).isRootMode(); }
@@ -674,30 +677,56 @@ public final class PrivilegeManager {
             return cachedGranted;
         }
 
-        public static boolean isAvailable(Context context) {
-            if (context == null) return false;
+        /**
+         * Blocking tri-state availability probe: only a successful
+         * {@code Dhizuku.init} is cached. A throw — including the
+         * binder-pending {@link IllegalStateException} before the server
+         * binder arrives — returns {@code null} and leaves both caches
+         * untouched (still unknown when nothing definitive was cached),
+         * so a transient failure is never cached as {@code false}.
+         */
+        public static Boolean probeAvailable(Context context) {
+            if (context == null) return null;
             try {
                 boolean available = com.rosan.dhizuku.api.Dhizuku.init(context);
                 cachedAvailable = available;
                 if (!available) cachedGranted = false;
                 return available;
             } catch (Throwable t) {
-                cachedAvailable = false;
-                cachedGranted = false;
-                return false;
+                return null;
             }
         }
 
-        public static boolean isPermissionGranted(Context context) {
-            if (!isAvailable(context)) return false;
+        /** Boolean view of {@link #probeAvailable(Context)}: {@code false} on transient failure for this call only. */
+        public static boolean isAvailable(Context context) {
+            return Boolean.TRUE.equals(probeAvailable(context));
+        }
+
+        /**
+         * Blocking tri-state grant probe, mirroring {@link #probeAvailable}:
+         * only a successful check (or a definitive unavailable answer) is
+         * cached; throws and unknown-availability leave the grant cache
+         * untouched. {@code null} means unknown.
+         */
+        public static Boolean probePermissionGranted(Context context) {
+            Boolean available = probeAvailable(context);
+            if (available == null) return null;
+            if (!available) {
+                cachedGranted = false;
+                return Boolean.FALSE;
+            }
             try {
                 boolean granted = com.rosan.dhizuku.api.Dhizuku.isPermissionGranted();
                 cachedGranted = granted;
                 return granted;
             } catch (Throwable t) {
-                cachedGranted = false;
-                return false;
+                return null;
             }
+        }
+
+        /** Boolean view of {@link #probePermissionGranted(Context)}: {@code false} on transient failure for this call only. */
+        public static boolean isPermissionGranted(Context context) {
+            return Boolean.TRUE.equals(probePermissionGranted(context));
         }
 
         public static void invalidateCache() {
@@ -716,7 +745,8 @@ public final class PrivilegeManager {
                             }
                         });
             } catch (Throwable t) {
-                cachedGranted = false;
+                // Binder may still be pending: that is unknown, not a
+                // denial — leave the grant cache untouched for that call.
                 if (onResult != null) onResult.accept(android.content.pm.PackageManager.PERMISSION_DENIED);
             }
         }
