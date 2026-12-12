@@ -1323,7 +1323,7 @@ public class APKExtractorActivity extends BaseActivity {
                             if (LegacyUtils.aboveSdk20 && ai.isSplit && !antisplit) name.append('s');
                             target = FileUtils.getUnusedFile(new File(getAppFolder(this), name.toString()));
                             batch.control().checkpoint();
-                            doExtract(ai, antisplit, target, listener);
+                            doExtract(ai, antisplit, target, listener, batch);
                             succeeded.incrementAndGet();
                         } catch (io.github.abdurazaaqmohammed.util.io.TransferCancelledException e) {
                             cancelled.incrementAndGet();
@@ -1650,34 +1650,92 @@ public class APKExtractorActivity extends BaseActivity {
      * base.apk copy depending on {@code ai} and {@code antisplit}, writing to
      * a fresh unused file derived from {@code output}. Blocks the calling
      * worker thread; progress UI is the caller's business. {@code listener}
-     * may be null for the single path; the batch driver passes the shared
-     * dialog's listener so a cancelled copy unwinds mid-file instead of
-     * finishing a partial APK.
+     * may be null for the single path (its dialog is not controllable); the
+     * batch driver passes the shared dialog's listener so a cancelled copy
+     * unwinds mid-file instead of finishing a partial APK.
+     *
+     * <p>{@code progressManager} supplies the merge path's {@link APKLogger}
+     * (created lazily, set on the bundle, closed in {@code finally}, exactly
+     * like the share paths); both current callers pass their dialog so
+     * single-item and batch merges log as they did before this core was
+     * extracted. A null {@code progressManager} is the only logger-less
+     * form, for a hypothetical caller with no progress dialog at all.
+     *
+     * <p>On any failure or cancellation the partial outputs registered here
+     * ({@code finalOutput}, plus mergeBundle's own output file on the merge
+     * path) are deleted before the exception is rethrown, so a truncated
+     * APK never survives looking finished.
      */
     private File doExtract(AppInfo ai, boolean antisplit, File output,
-                           FileUtils.TransferListener listener) throws Exception {
+                           FileUtils.TransferListener listener, ProgressManager progressManager) throws Exception {
         File baseApk = new File(ai.filePath);
         File apkDirectory = baseApk.getParentFile();
         boolean split = LegacyUtils.aboveSdk20 && ai.isSplit;
         File finalOutput;
-        if (split && antisplit) try (ApkBundle bundle = new ApkBundle()) {
-            bundle.loadApkDirectory(apkDirectory, false);
-            MergeUtil.applyPreferredCompression(bundle, this);
+        if (split && antisplit) {
+            // Register the rename target before merging so a failed or
+            // cancelled merge deletes its partial output.
             finalOutput = FileUtils.getUnusedFile(output);
-            MergeUtil.mergeBundle(bundle, this).renameTo(finalOutput);
+            // mergeBundle writes (and only returns on success) its own
+            // "<package>.apk" in the extract folder, so snapshot that unused
+            // name immediately before calling it: on failure that file holds
+            // the partial merge and must be deleted too. On success the
+            // returned file replaces the snapshot.
+            File mergedOutput = null;
+            boolean completed = false;
+            APKLogger logger = null;
+            try {
+                if (listener != null) listener.checkpoint();
+                try (ApkBundle bundle = new ApkBundle()) {
+                    bundle.loadApkDirectory(apkDirectory, false);
+                    MergeUtil.applyPreferredCompression(bundle, this);
+                    logger = progressManager != null ? progressManager.getLogger() : null;
+                    if (logger != null) bundle.setAPKLogger(loggerWithCheckpoints(logger, listener));
+                    mergedOutput = FileUtils.getUnusedFile(getAppFolder(this), ai.packageName + ".apk");
+                    File merged = MergeUtil.mergeBundle(bundle, this);
+                    mergedOutput = merged;
+                    // Checkpoint after the merge as well: ApkBundle exposes
+                    // no checkpoint hook, so a cancel that landed during the
+                    // merge (the logger checkpoints are opportunistic) is
+                    // honoured here, before the merged file is promoted to
+                    // finalOutput, and the merged file is deleted below.
+                    if (listener != null) listener.checkpoint();
+                    if (!merged.renameTo(finalOutput)) {
+                        throw new IOException("Cannot move merged APK to " + finalOutput);
+                    }
+                    completed = true;
+                }
+            } catch (Exception e) {
+                if (!completed) {
+                    finalOutput.delete();
+                    if (mergedOutput != null) mergedOutput.delete();
+                }
+                throw e;
+            } finally {
+                if (logger != null) logger.close();
+            }
         }
         else {
             finalOutput = FileUtils.getUnusedFile(output);
-            if (split) try (ZipFile zf = new ZipFile(finalOutput)) {
-                ZipParameters zp = MergeUtil.newPreferredZipParameters(this);
-                File[] apkFiles = apkDirectory.listFiles();
-                if (apkFiles == null) throw new IOException("Cannot list " + apkDirectory);
-                for (File f : apkFiles) {
-                    String name = f.getName();
-                    if (f.isFile() && name.endsWith(".apk")) {
-                        if (listener != null) listener.checkpoint();
-                        zf.addFile(f, zp);
+            if (split) {
+                try (ZipFile zf = new ZipFile(finalOutput)) {
+                    ZipParameters zp = MergeUtil.newPreferredZipParameters(this);
+                    File[] apkFiles = apkDirectory.listFiles();
+                    if (apkFiles == null) throw new IOException("Cannot list " + apkDirectory);
+                    for (File f : apkFiles) {
+                        String name = f.getName();
+                        if (f.isFile() && name.endsWith(".apk")) {
+                            if (listener != null) listener.checkpoint();
+                            zf.addFile(f, zp);
+                        }
                     }
+                } catch (Exception e) {
+                    // The ZipFile is already closed when this catch runs;
+                    // delete the truncated zip-pack so it cannot pass for a
+                    // complete APK (the per-file checkpoints above only
+                    // unwound the loop, they left the partial zip behind).
+                    finalOutput.delete();
+                    throw e;
                 }
             }
             else {
@@ -1696,9 +1754,31 @@ public class APKExtractorActivity extends BaseActivity {
         return finalOutput;
     }
 
-    /** Listener-less variant for callers without a progress dialog. */
-    private File doExtract(AppInfo ai, boolean antisplit, File output) throws Exception {
-        return doExtract(ai, antisplit, output, null);
+    /**
+     * Checkpointing wrapper for the merge logger: every log line is a safe
+     * point where batch pause/cancel can unwind a running merge. The
+     * delegate is otherwise unchanged (dialog text / log file), and the
+     * wrapper is returned untouched when there is no listener to checkpoint
+     * (the single-item dialog is not controllable).
+     */
+    private static APKLogger loggerWithCheckpoints(APKLogger delegate, FileUtils.TransferListener listener) {
+        if (listener == null) return delegate;
+        return new APKLogger() {
+            @Override public void logMessage(String s) {
+                listener.checkpoint();
+                delegate.logMessage(s);
+            }
+            @Override public void logError(String s, Throwable t) {
+                delegate.logError(s, t);
+            }
+            @Override public void logVerbose(String s) {
+                listener.checkpoint();
+                delegate.logVerbose(s);
+            }
+            @Override public void close() {
+                delegate.close();
+            }
+        };
     }
 
     private void performExtract(AppInfo ai, boolean antisplit, boolean showFinishedDialog) {
@@ -1714,7 +1794,7 @@ public class APKExtractorActivity extends BaseActivity {
 
         AppExecutors.io().execute(() -> {
             try {
-                File finalOutput = doExtract(ai, antisplit, output);
+                File finalOutput = doExtract(ai, antisplit, output, null, pm);
                 pm.dismiss();
                 boolean wasSplit = LegacyUtils.aboveSdk20 && ai.isSplit;
                 if (wasSplit && antisplit && signApk && PreferenceManager.getDefaultSharedPreferences(this).getBoolean("autosign", true)) {
