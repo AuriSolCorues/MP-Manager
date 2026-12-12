@@ -176,11 +176,9 @@ public final class PrivilegeManager {
                         Root.probeRootAvailable(app);
                     }
                     if (PrivilegeChannelPrefs.enabled(app, PrivilegeChannelPrefs.Channel.DHIZUKU)) {
-                        Dhizuku.probeAvailable(app);
                         Dhizuku.probePermissionGranted(app);
                     }
                     if (PrivilegeChannelPrefs.enabled(app, PrivilegeChannelPrefs.Channel.SHIZUKU)) {
-                        Shizuku.probeRunning();
                         Shizuku.probePermission();
                     }
                     PrivilegeBackend backend = Registry.forCapabilityPeeked(app, ShellCap.class);
