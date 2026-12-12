@@ -856,6 +856,7 @@ Layout Inspector
     <string name="apk_compare_signature_warning">Warning: this APK is signed by a different key than the already installed app with the same package name. It is not an update of that app. Android will refuse to install it on top (INSTALL_FAILED_UPDATE_INCOMPATIBLE) unless you uninstall the existing copy first — so make sure you trust this file before you do.</string>
     <string name="install_core_patch">How to install a differently signed APK (Core Patch)</string>
     <string name="install_save_data">Keep app data</string>
+    <string name="install_security_scan">Security scan: this APK was flagged before installation</string>
     <string name="install_save_data_failed">Could not back up this app\'s data, so it was not uninstalled. Grant root access if you want the data preserved.</string>
     <string name="install_backup_failed">Could not back up this app\'s data, so it was not uninstalled.\n\nReason: %1$s</string>
     <string name="install_restore_failed">App was installed, but restoring its data failed.\n\nReason: %1$s</string>
