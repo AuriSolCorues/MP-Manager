@@ -44,6 +44,7 @@
     <string name="shortcut_icon_pdf">PDF</string>
     <string name="shortcut_icon_python">Python</string>
     <string name="shortcut_icon_resources">资源</string>
+    <string name="shortcut_icon_rive">Rive 动画</string>
     <string name="shortcut_icon_script">脚本</string>
     <string name="shortcut_icon_sheet">表格</string>
     <string name="shortcut_icon_slide">演示文稿</string>

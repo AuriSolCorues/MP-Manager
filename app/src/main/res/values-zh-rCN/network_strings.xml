@@ -11,8 +11,12 @@
     <string name="http_server_pin">PIN 码（4 到 12 位数字）</string>
     <string name="http_server_pin_invalid">PIN 码须为 4 到 12 位数字</string>
     <string name="http_server_pin_note">在任意浏览器打开该地址并输入此 PIN 码。PIN 码保存在本设备。</string>
+    <string name="http_server_pin_copy">复制 PIN</string>
+    <string name="http_server_pin_new">新 PIN</string>
+    <string name="http_server_pin_regenerated">已生成新 PIN。启动服务器后生效。</string>
     <string name="http_server_port">端口</string>
     <string name="http_server_port_invalid">请选择 1024 到 65535 之间的端口</string>
+    <string name="http_server_choose_root">选择文件夹</string>
     <string name="http_server_root_hint">要公开的文件夹路径</string>
     <string name="http_server_root_invalid">请选择一个存在的可读文件夹</string>
     <string name="http_server_root_note">所选文件夹即 HTTP 根目录，浏览器无法越出该目录。</string>

@@ -15,6 +15,7 @@
     <string name="paged_editor_loading_page">正在加载页面…</string>
     <string name="paged_editor_modified_marker">•</string>
     <string name="paged_editor_next_page">下一页</string>
+    <string name="paged_editor_page_bar">页面栏</string>
     <string name="paged_editor_open_failed">无法打开文件：%1$s</string>
     <string name="paged_editor_page_counter">第 %1$d 页 / 共 %2$d 页</string>
     <string name="paged_editor_previous_page">上一页</string>
