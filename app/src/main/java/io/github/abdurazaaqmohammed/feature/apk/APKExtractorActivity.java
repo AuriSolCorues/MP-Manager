@@ -1852,11 +1852,15 @@ public class APKExtractorActivity extends BaseActivity {
     }
 
     private void fireMultipleShareIntent(ArrayList<Uri> fileUris) {
-        Intent intent = new Intent(Intent.ACTION_SEND_MULTIPLE)
-                .setType("application/vnd.android.package-archive")
-                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, fileUris)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivity(Intent.createChooser(intent, rss.getString(R.string.share_apk)));
+        try {
+            Intent intent = new Intent(Intent.ACTION_SEND_MULTIPLE)
+                    .setType("application/vnd.android.package-archive")
+                    .putParcelableArrayListExtra(Intent.EXTRA_STREAM, fileUris)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(intent, rss.getString(R.string.share_apk)));
+        } catch (Exception e) {
+            new ErrorUtil(this).showError(e);
+        }
     }
 
     public void share(int pos, boolean antisplit) {
@@ -1934,19 +1938,23 @@ public class APKExtractorActivity extends BaseActivity {
     }
 
     private void fireSingleShareIntent(ArrayList<Uri> fileUris, boolean isMultiple, File single) {
-        Intent intent;
-        if (isMultiple) {
-            intent = new Intent(Intent.ACTION_SEND_MULTIPLE)
-                    .setType("application/vnd.android.package-archive")
-                    .putParcelableArrayListExtra(Intent.EXTRA_STREAM, fileUris);
-        } else {
-            Uri u = FileProvider.getUriForFile(this, "io.github.abdurazaaqmohammed.MPManager.provider", single);
-            intent = new Intent(Intent.ACTION_SEND)
-                    .setType("application/vnd.android.package-archive")
-                    .putExtra(Intent.EXTRA_STREAM, u);
+        try {
+            Intent intent;
+            if (isMultiple) {
+                intent = new Intent(Intent.ACTION_SEND_MULTIPLE)
+                        .setType("application/vnd.android.package-archive")
+                        .putParcelableArrayListExtra(Intent.EXTRA_STREAM, fileUris);
+            } else {
+                Uri u = FileProvider.getUriForFile(this, "io.github.abdurazaaqmohammed.MPManager.provider", single);
+                intent = new Intent(Intent.ACTION_SEND)
+                        .setType("application/vnd.android.package-archive")
+                        .putExtra(Intent.EXTRA_STREAM, u);
+            }
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(intent, rss.getString(R.string.share_apk)));
+        } catch (Exception e) {
+            new ErrorUtil(this).showError(e);
         }
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivity(Intent.createChooser(intent, rss.getString(R.string.share_apk)));
     }
 
     public void styleAlertDialog(AlertDialog ad) {

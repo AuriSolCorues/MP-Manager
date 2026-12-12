@@ -47,6 +47,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
@@ -1767,30 +1768,42 @@ final View.OnClickListener originalClickListener;
                                 } else if (folders.isEmpty() && !plainFiles.isEmpty()) {
                                     if (plainFiles.size() == 1) {
                                         File only = plainFiles.get(0);
-                                        fileOpener.withReadableCopy(only, readable -> {
-                                            Uri uri = FileProvider.getUriForFile(context, "io.github.abdurazaaqmohammed.MPManager.provider", readable);
-                                            String shareMime = MimeUtil.getMimeTypeForAction(context, readable);
-                                            context.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
-                                                    .setType(shareMime != null ? shareMime : "application/octet-stream")
-                                                    .putExtra(Intent.EXTRA_STREAM, uri)
-                                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share " + only.getName()));
-                                        });
+                                        fileOpener.withReadableCopy(only, readable -> shareSingleReadableFile(readable, only.getName()));
                                     } else if (plainFiles.size() > 1) {
                                         List<Uri> uris = Collections.synchronizedList(new ArrayList<>());
                                         AtomicInteger pending = new AtomicInteger(plainFiles.size());
+                                        AtomicInteger failed = new AtomicInteger(0);
+                                        AtomicReference<Exception> firstError = new AtomicReference<>();
                                         for (File sf : plainFiles) {
                                             fileOpener.withReadableCopy(sf, readable -> {
                                                 try {
                                                     Uri uri = FileProvider.getUriForFile(context, "io.github.abdurazaaqmohammed.MPManager.provider", readable);
                                                     uris.add(uri);
-                                                } catch (Exception ignored) {
+                                                } catch (Exception e) {
+                                                    firstError.compareAndSet(null, e);
+                                                    failed.incrementAndGet();
                                                 }
                                                 if (pending.decrementAndGet() == 0) {
-                                                    Intent intent = new Intent(Intent.ACTION_SEND_MULTIPLE);
-                                                    intent.setType("*/*");
-                                                    intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, new ArrayList<>(uris));
-                                                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                                                    context.startActivity(Intent.createChooser(intent, "Share " + uris.size() + " files"));
+                                                    if (uris.isEmpty()) {
+                                                        Exception err = firstError.get();
+                                                        if (err != null) new ErrorUtil(context).showError(err);
+                                                        else Extensions.showMessage(context, R.string.cannot_open_item);
+                                                        return;
+                                                    }
+                                                    try {
+                                                        Intent intent = new Intent(Intent.ACTION_SEND_MULTIPLE);
+                                                        intent.setType("*/*");
+                                                        intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, new ArrayList<>(uris));
+                                                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                                        context.startActivity(Intent.createChooser(intent, "Share " + uris.size() + " files"));
+                                                        if (failed.get() > 0) {
+                                                            Exception err = firstError.get();
+                                                            String reason = err != null && err.getMessage() != null ? err.getMessage() : "";
+                                                            Extensions.showMessage(context, context.getString(R.string.batch_failed_x, failed.get(), reason));
+                                                        }
+                                                    } catch (Exception e) {
+                                                        new ErrorUtil(context).showError(e);
+                                                    }
                                                 }
                                             });
                                         }
@@ -1800,11 +1813,7 @@ final View.OnClickListener originalClickListener;
                                 }
                             } else if (file != null && file.isDirectory()) {
                                 fileOpener.shareFolderAsZip(file);
-                            } else fileOpener.withReadableCopy(file, readable -> {
-                                Uri uri = FileProvider.getUriForFile(context, "io.github.abdurazaaqmohammed.MPManager.provider", readable);
-                                String shareMime = MimeUtil.getMimeTypeForAction(context, readable);
-                                context.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType(shareMime != null ? shareMime : "application/octet-stream").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share " + fileName));
-                            });
+                            } else fileOpener.withReadableCopy(file, readable -> shareSingleReadableFile(readable, fileName));
                             break;
                         case FileMenuOrder.OPEN_WITH:
                             if (isInZip) {
@@ -2319,6 +2328,19 @@ final View.OnClickListener originalClickListener;
         isMultiSelectMode = true;
         for (int i = (isInZip ? 0 : 1); i < values.length; i++) selectedPositions.add(i);
         notifyDataSetChanged();
+    }
+
+    private void shareSingleReadableFile(File readable, String displayName) {
+        try {
+            Uri uri = FileProvider.getUriForFile(context, "io.github.abdurazaaqmohammed.MPManager.provider", readable);
+            String shareMime = MimeUtil.getMimeTypeForAction(context, readable);
+            context.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
+                    .setType(shareMime != null ? shareMime : "application/octet-stream")
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share " + displayName));
+        } catch (Exception e) {
+            new ErrorUtil(context).showError(e);
+        }
     }
 
     public void cancelIconLoader() {

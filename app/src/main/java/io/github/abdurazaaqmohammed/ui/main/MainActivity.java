@@ -883,7 +883,11 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             if (topAppBar != null) {
                 topAppBar.setOnMenuItemClickListener(item -> {
                     if (item.getItemId() == R.id.menu_github) {
-                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/codehasan/ScreenColorPicker")));
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/codehasan/ScreenColorPicker")));
+                        } catch (Exception e) {
+                            new ErrorUtil(this).showError(e);
+                        }
                         return true;
                     }
                     return false;
