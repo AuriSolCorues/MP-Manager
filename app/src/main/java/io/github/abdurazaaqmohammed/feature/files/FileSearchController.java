@@ -832,8 +832,7 @@ public class FileSearchController {
                 for (File f : scope) {
                     if (f == null || !f.isFile()) continue;
                     long len = f.length();
-                    if (range.minBytes() != SizeFilter.UNBOUNDED && len < range.minBytes()) continue;
-                    if (range.maxBytes() != SizeFilter.UNBOUNDED && len > range.maxBytes()) continue;
+                    if (!range.matches(len)) continue;
                     matched.add(f);
                 }
                 if (matched.isEmpty()) {

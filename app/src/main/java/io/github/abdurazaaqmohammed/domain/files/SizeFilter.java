@@ -19,6 +19,12 @@ public final class SizeFilter {
     }
 
     public record Range(long minBytes, long maxBytes) {
+        public boolean matches(long length) {
+            if (length < 0) return false;
+            if (minBytes != UNBOUNDED && length < minBytes) return false;
+            if (maxBytes != UNBOUNDED && length > maxBytes) return false;
+            return true;
+        }
     }
 
     /**
@@ -32,7 +38,11 @@ public final class SizeFilter {
         if (s.startsWith(">=")) return new Range(parseSize(s.substring(2)), UNBOUNDED);
         if (s.startsWith("<=")) return new Range(UNBOUNDED, parseSize(s.substring(2)));
         if (s.startsWith(">")) return new Range(parseSize(s.substring(1)) + 1, UNBOUNDED);
-        if (s.startsWith("<")) return new Range(UNBOUNDED, Math.max(parseSize(s.substring(1)) - 1, 0));
+        if (s.startsWith("<")) {
+            long bound = parseSize(s.substring(1));
+            if (bound == 0) return new Range(0L, -2L);
+            return new Range(UNBOUNDED, bound - 1);
+        }
         if (s.startsWith("=")) {
             long exact = parseSize(s.substring(1));
             return new Range(exact, exact);
