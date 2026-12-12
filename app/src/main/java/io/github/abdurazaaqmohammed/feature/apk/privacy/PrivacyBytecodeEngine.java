@@ -161,10 +161,16 @@ public final class PrivacyBytecodeEngine {
         boolean suppressPeriodicWork = options.suppressPeriodicWorkEnqueue;
 
         Map<Integer, String> stringRegisters = new HashMap<>();
+        // Instructions that are branch targets (labels) merge control flow: any const-string
+        // tracked before the label may not hold on the path that jumps straight to it.
+        Set<Integer> labelIndexes = computeLabelIndexes(instructions, impl);
 
         for (int i = 0; i < instructions.size(); i++) {
             Instruction inst = instructions.get(i);
             Opcode op = inst.getOpcode();
+            if (labelIndexes.contains(i)) {
+                stringRegisters.clear();
+            }
 
             // Track string registers for key-matching and invalidate stale mappings across overwrites/branches
             if (op == Opcode.CONST_STRING || op == Opcode.CONST_STRING_JUMBO) {
@@ -174,10 +180,16 @@ public final class PrivacyBytecodeEngine {
                     if (ref instanceof StringReference) {
                         String sVal = ((StringReference) ref).getString();
                         stringRegisters.put(reg, sVal);
-                        if (options.sinkholeTelemetryDomains && DomainSinkholer.isTelemetryEndpoint(sVal)) {
+                        if (options.sinkholeAiDomains && DomainSinkholer.isAiEndpoint(sVal)) {
                             String replacement = DomainSinkholer.replacementFor(sVal);
                             mutable.replaceInstruction(i, createConstString(op, reg, replacement));
-                            stats.adIdsNeutralized++;
+                            stats.aiEndpointsSinkholed++;
+                            modified = true;
+                            stringRegisters.put(reg, replacement);
+                        } else if (options.sinkholeTelemetryDomains && DomainSinkholer.isTelemetryEndpoint(sVal)) {
+                            String replacement = DomainSinkholer.replacementFor(sVal);
+                            mutable.replaceInstruction(i, createConstString(op, reg, replacement));
+                            stats.telemetryDomainsSinkholed++;
                             modified = true;
                             stringRegisters.put(reg, replacement);
                         }
@@ -195,7 +207,8 @@ public final class PrivacyBytecodeEngine {
                         stringRegisters.remove(dest);
                     }
                 }
-            } else if (inst instanceof OffsetInstruction || !op.canContinue() || op == Opcode.PACKED_SWITCH || op == Opcode.SPARSE_SWITCH) {
+            } else if (inst instanceof OffsetInstruction || !op.canContinue() || op == Opcode.PACKED_SWITCH || op == Opcode.SPARSE_SWITCH
+                    || op == Opcode.PACKED_SWITCH_PAYLOAD || op == Opcode.SPARSE_SWITCH_PAYLOAD) {
                 stringRegisters.clear();
             } else if (op.setsRegister() && inst instanceof OneRegisterInstruction) {
                 int dest = ((OneRegisterInstruction) inst).getRegisterA();
@@ -256,14 +269,16 @@ public final class PrivacyBytecodeEngine {
                 }
             }
 
-            // 3. Neutralize Advertising & Device Identifiers
-            if (options.neutralizeAdIds) {
+            // 3. Neutralize Advertising & Device Identifiers. Advertising-ID patches are
+            // gated by neutralizeAdIds alone; the android_id patch additionally honours
+            // blankAndroidId so a selected android_id threat enables it on its own.
+            if (options.neutralizeAdIds || options.blankAndroidId) {
                 if (inst instanceof ReferenceInstruction) {
                     Object ref = ((ReferenceInstruction) inst).getReference();
                     if (ref instanceof MethodReference) {
                         MethodReference mr = (MethodReference) ref;
                         // AdvertisingIdClient$Info.getId() -> ""
-                        if (ADVERTISING_INFO.equals(mr.getDefiningClass()) && "getId".equals(mr.getName()) && "Ljava/lang/String;".equals(mr.getReturnType())) {
+                        if (options.neutralizeAdIds && ADVERTISING_INFO.equals(mr.getDefiningClass()) && "getId".equals(mr.getName()) && "Ljava/lang/String;".equals(mr.getReturnType())) {
                             if (i + 1 < instructions.size()) {
                                 Instruction next = instructions.get(i + 1);
                                 if (next.getOpcode() == Opcode.MOVE_RESULT_OBJECT && next instanceof OneRegisterInstruction) {
@@ -280,7 +295,7 @@ public final class PrivacyBytecodeEngine {
                             }
                         }
                         // AdvertisingIdClient$Info.isLimitAdTrackingEnabled() -> 1 (true)
-                        else if (ADVERTISING_INFO.equals(mr.getDefiningClass()) && "isLimitAdTrackingEnabled".equals(mr.getName()) && "Z".equals(mr.getReturnType())) {
+                        else if (options.neutralizeAdIds && ADVERTISING_INFO.equals(mr.getDefiningClass()) && "isLimitAdTrackingEnabled".equals(mr.getName()) && "Z".equals(mr.getReturnType())) {
                             if (i + 1 < instructions.size()) {
                                 Instruction next = instructions.get(i + 1);
                                 if (next.getOpcode() == Opcode.MOVE_RESULT && next instanceof OneRegisterInstruction) {
@@ -297,7 +312,7 @@ public final class PrivacyBytecodeEngine {
                                 && "Ljava/lang/String;".equals(mr.getReturnType())) {
                             int keyReg = getArgumentRegister(inst, 1);
                             if (keyReg >= 0) {
-                                String key = resolveKeyString(instructions, i, keyReg, stringRegisters);
+                                String key = resolveKeyString(keyReg, stringRegisters);
                                 if ("android_id".equalsIgnoreCase(key)) {
                                     if (i + 1 < instructions.size()) {
                                         Instruction next = instructions.get(i + 1);
@@ -333,7 +348,7 @@ public final class PrivacyBytecodeEngine {
                             if ("getInt".equals(mr.getName()) || "getLong".equals(mr.getName())) {
                                 int keyReg = getArgumentRegister(inst, 1);
                                 if (keyReg >= 0) {
-                                    String key = resolveKeyString(instructions, i, keyReg, stringRegisters);
+                                    String key = resolveKeyString(keyReg, stringRegisters);
                                     if (key != null && ADB_SETTINGS_KEYS.contains(key)) {
                                         if (i + 1 < instructions.size()) {
                                             Instruction next = instructions.get(i + 1);
@@ -357,7 +372,7 @@ public final class PrivacyBytecodeEngine {
                         else if (SYSTEM_PROPERTIES.equals(defClass) && "get".equals(mr.getName()) && "Ljava/lang/String;".equals(mr.getReturnType())) {
                             int keyReg = getArgumentRegister(inst, 0);
                             if (keyReg >= 0) {
-                                String key = resolveKeyString(instructions, i, keyReg, stringRegisters);
+                                String key = resolveKeyString(keyReg, stringRegisters);
                                 if (key != null && ADB_PROPERTY_KEYS.contains(key)) {
                                     if (i + 1 < instructions.size()) {
                                         Instruction next = instructions.get(i + 1);
@@ -380,26 +395,7 @@ public final class PrivacyBytecodeEngine {
                 }
             }
 
-            // 5. Cloud Experiment Gates (WebLab / LaunchDarkly)
-            if (options.nullifyAiAssistants && options.forceAiExperimentControl && isInvoke(op)) {
-                if (inst instanceof ReferenceInstruction) {
-                    Object ref = ((ReferenceInstruction) inst).getReference();
-                    if (ref instanceof MethodReference) {
-                        MethodReference mr = (MethodReference) ref;
-                        if (AiBytecodeRules.isExperimentGateInvocation(inst, mr, instructions, i, stringRegisters)) {
-                            if (AiBytecodeRules.interceptWebLabTreatment(mutable, i, stats)) {
-                                modified = true;
-                                if (i + 1 < instructions.size()) {
-                                    Instruction next = instructions.get(i + 1);
-                                    if (next.getOpcode() == Opcode.CONST_STRING && next instanceof OneRegisterInstruction) {
-                                        stringRegisters.put(((OneRegisterInstruction) next).getRegisterA(), "C");
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            // 5. AI experiment forcing was removed: eligibility stubbing (sanitizeClass) is the AI mechanism.
 
             // 6. Aggressive Hardware Fingerprinting Nullification
             // Build.SERIAL static field -> const-string ""
@@ -548,7 +544,7 @@ public final class PrivacyBytecodeEngine {
         if (classDef == null) return false;
         String superclass = classDef.getSuperclass();
         if (superclass == null) return false;
-        String normSuper = DexReachabilityIndex.normalizeClassType(superclass);
+        String normSuper = normalizeClassType(superclass);
         return "Landroidx/work/Worker;".equals(normSuper)
                 || "Landroidx/work/ListenableWorker;".equals(normSuper)
                 || normSuper.contains("Worker");
@@ -569,7 +565,7 @@ public final class PrivacyBytecodeEngine {
      */
     public static boolean isPureTrackerClass(String type) {
         if (type == null) return false;
-        String norm = DexReachabilityIndex.normalizeClassType(type);
+        String norm = normalizeClassType(type);
         for (String prefix : PURE_TRACKER_PACKAGES) {
             if (norm.startsWith(prefix)) return true;
         }
@@ -582,7 +578,7 @@ public final class PrivacyBytecodeEngine {
     public static boolean isDoWorkMethod(Method method) {
         if (method == null) return false;
         return "doWork".equals(method.getName())
-                && WORKER_RESULT_CLASS.equals(DexReachabilityIndex.normalizeClassType(method.getReturnType()))
+                && WORKER_RESULT_CLASS.equals(normalizeClassType(method.getReturnType()))
                 && (method.getParameters() == null || method.getParameters().isEmpty());
     }
 
@@ -634,25 +630,27 @@ public final class PrivacyBytecodeEngine {
         return newImpl;
     }
 
-    public static ClassDef neutralizeWorkerClass(ClassDef classDef, PrivacyOptions options, PrivacyStats stats, DexReachabilityIndex reachabilityIndex) {
-        return sanitizeClass(classDef, options, stats, reachabilityIndex);
+    public static ClassDef neutralizeWorkerClass(ClassDef classDef, PrivacyOptions options, PrivacyStats stats) {
+        return sanitizeClass(classDef, options, stats);
     }
 
-    public static ClassDef neutralizeWorkerClass(ClassDef classDef, PrivacyOptions options, PrivacyStats stats) {
-        return sanitizeClass(classDef, options, stats, null);
+    /**
+     * Sanitizes all direct and virtual methods in a ClassDef. SavX eligibility stubs assume
+     * the NOT_ELIGIBLE field is absent (no sget emitted) unless the caller supplies the
+     * pre-pass flag via the boolean overload.
+     */
+    public static ClassDef sanitizeClass(ClassDef classDef, PrivacyOptions options, PrivacyStats outStats) {
+        return sanitizeClass(classDef, options, outStats, false);
     }
 
     /**
      * Sanitizes all direct and virtual methods in a ClassDef.
+     *
+     * @param savxNotEligibleFieldPresent whether any dex ClassDef declares the static
+     *        SavXEligibilityState.NOT_ELIGIBLE field (engine pre-pass); gates the SavX sget stub.
+     *        Reachability never gates a patch: an enabled option always patches.
      */
-    public static ClassDef sanitizeClass(ClassDef classDef, PrivacyOptions options, PrivacyStats outStats) {
-        return sanitizeClass(classDef, options, outStats, null);
-    }
-
-    /**
-     * Sanitizes all direct and virtual methods in a ClassDef with optional reachability discovery.
-     */
-    public static ClassDef sanitizeClass(ClassDef classDef, PrivacyOptions options, PrivacyStats outStats, DexReachabilityIndex reachabilityIndex) {
+    public static ClassDef sanitizeClass(ClassDef classDef, PrivacyOptions options, PrivacyStats outStats, boolean savxNotEligibleFieldPresent) {
         if (options == null) options = PrivacyOptions.all();
         List<Method> directMethods = new ArrayList<>();
         List<Method> virtualMethods = new ArrayList<>();
@@ -660,7 +658,6 @@ public final class PrivacyBytecodeEngine {
 
         boolean isTelemetryWorker = options.neutralizeBackgroundWorkers && isTelemetryWorker(classDef);
         boolean hasWorker = isTelemetryWorker && hasDoWorkMethod(classDef);
-        boolean isDeadWorker = hasWorker && (reachabilityIndex != null && !reachabilityIndex.isClassReferenced(classDef.getType()));
 
         boolean nullifyAi = options.nullifyAiAssistants;
         boolean isAiClass = nullifyAi && AiBytecodeRules.isAiControllerClass(classDef);
@@ -672,130 +669,30 @@ public final class PrivacyBytecodeEngine {
                 && isPureTrackerClass(classDef.getType())
                 && isSafeClinitToNullify(classDef);
 
-        if (isDeadWorker) {
-            if (outStats != null) {
-                outStats.telemetryDeadCodeSkipped++;
-                outStats.deadCodeSkipped++;
-            }
-        }
-
         for (Method m : classDef.getDirectMethods()) {
-            if (nullifyTrackerClinit && "<clinit>".equals(m.getName())) {
-                MutableMethodImplementation newImpl = new MutableMethodImplementation(0);
-                newImpl.addInstruction(new BuilderInstruction10x(Opcode.RETURN_VOID));
-                Method rewritten = new ImmutableMethod(
-                        m.getDefiningClass(),
-                        m.getName(),
-                        m.getParameters(),
-                        m.getReturnType(),
-                        m.getAccessFlags(),
-                        m.getAnnotations(),
-                        m.getHiddenApiRestrictions(),
-                        newImpl
-                );
-                directMethods.add(rewritten);
-                if (outStats != null) {
-                    outStats.trackerClinitSanitized++;
-                }
-                classModified = true;
-            } else if (hasWorker && isDoWorkMethod(m)) {
-                if (isDeadWorker) {
-                    directMethods.add(m);
-                } else {
-                    MutableMethodImplementation mutable = m.getImplementation() != null
-                            ? new MutableMethodImplementation(m.getImplementation())
-                            : null;
-                    MutableMethodImplementation newImpl = neutralizeWorkerClass(classDef, mutable, outStats);
-                    int flags = m.getAccessFlags() & ~(AccessFlags.ABSTRACT.getValue() | AccessFlags.NATIVE.getValue());
-                    Method rewritten = new ImmutableMethod(
-                            m.getDefiningClass(),
-                            m.getName(),
-                            m.getParameters(),
-                            m.getReturnType(),
-                            flags,
-                            m.getAnnotations(),
-                            m.getHiddenApiRestrictions(),
-                            newImpl
-                    );
-                    directMethods.add(rewritten);
-                    classModified = true;
-                }
-            } else if (stubAiEligibility && AiBytecodeRules.isEligibilityMethod(m, isAiClass)) {
-                Method stubbed = AiBytecodeRules.nullifyEligibilityMethod(m, reachabilityIndex, outStats, isAiClass);
-                if (stubbed != m) {
-                    classModified = true;
-                    directMethods.add(stubbed);
-                } else {
-                    directMethods.add(m);
-                }
-            } else if (neutralizeTabIngress && AiBytecodeRules.isTabIngressMethod(m, classDef.getType())) {
-                Method stubbed = AiBytecodeRules.nullifyTabIngressMethod(m, reachabilityIndex, outStats);
-                if (stubbed != m) {
-                    classModified = true;
-                    directMethods.add(stubbed);
-                } else {
-                    directMethods.add(m);
-                }
-            } else {
-                MethodTransformationResult result = sanitizeMethod(m, options);
-                if (result.modified) {
-                    classModified = true;
-                    if (outStats != null) outStats.merge(result.stats);
-                    directMethods.add(result.method);
-                } else {
-                    directMethods.add(m);
-                }
+            try {
+                Method transformed = sanitizeOneMethod(classDef, m, options, outStats, isAiClass,
+                        stubAiEligibility, neutralizeTabIngress, hasWorker, nullifyTrackerClinit,
+                        savxNotEligibleFieldPresent, true);
+                if (transformed != m) classModified = true;
+                directMethods.add(transformed);
+            } catch (Exception e) {
+                // Per-method isolation: one bad method (incl. dexlib2 overflow) skips only itself.
+                if (outStats != null) outStats.methodsSkipped++;
+                directMethods.add(m);
             }
         }
 
         for (Method m : classDef.getVirtualMethods()) {
-            if (hasWorker && isDoWorkMethod(m)) {
-                if (isDeadWorker) {
-                    virtualMethods.add(m);
-                } else {
-                    MutableMethodImplementation mutable = m.getImplementation() != null
-                            ? new MutableMethodImplementation(m.getImplementation())
-                            : null;
-                    MutableMethodImplementation newImpl = neutralizeWorkerClass(classDef, mutable, outStats);
-                    int flags = m.getAccessFlags() & ~(AccessFlags.ABSTRACT.getValue() | AccessFlags.NATIVE.getValue());
-                    Method rewritten = new ImmutableMethod(
-                            m.getDefiningClass(),
-                            m.getName(),
-                            m.getParameters(),
-                            m.getReturnType(),
-                            flags,
-                            m.getAnnotations(),
-                            m.getHiddenApiRestrictions(),
-                            newImpl
-                    );
-                    virtualMethods.add(rewritten);
-                    classModified = true;
-                }
-            } else if (stubAiEligibility && AiBytecodeRules.isEligibilityMethod(m, isAiClass)) {
-                Method stubbed = AiBytecodeRules.nullifyEligibilityMethod(m, reachabilityIndex, outStats, isAiClass);
-                if (stubbed != m) {
-                    classModified = true;
-                    virtualMethods.add(stubbed);
-                } else {
-                    virtualMethods.add(m);
-                }
-            } else if (neutralizeTabIngress && AiBytecodeRules.isTabIngressMethod(m, classDef.getType())) {
-                Method stubbed = AiBytecodeRules.nullifyTabIngressMethod(m, reachabilityIndex, outStats);
-                if (stubbed != m) {
-                    classModified = true;
-                    virtualMethods.add(stubbed);
-                } else {
-                    virtualMethods.add(m);
-                }
-            } else {
-                MethodTransformationResult result = sanitizeMethod(m, options);
-                if (result.modified) {
-                    classModified = true;
-                    if (outStats != null) outStats.merge(result.stats);
-                    virtualMethods.add(result.method);
-                } else {
-                    virtualMethods.add(m);
-                }
+            try {
+                Method transformed = sanitizeOneMethod(classDef, m, options, outStats, isAiClass,
+                        stubAiEligibility, neutralizeTabIngress, hasWorker, nullifyTrackerClinit,
+                        savxNotEligibleFieldPresent, false);
+                if (transformed != m) classModified = true;
+                virtualMethods.add(transformed);
+            } catch (Exception e) {
+                if (outStats != null) outStats.methodsSkipped++;
+                virtualMethods.add(m);
             }
         }
 
@@ -818,24 +715,71 @@ public final class PrivacyBytecodeEngine {
         return classDef;
     }
 
+    private static Method sanitizeOneMethod(ClassDef classDef, Method m, PrivacyOptions options, PrivacyStats outStats,
+                                            boolean isAiClass, boolean stubAiEligibility, boolean neutralizeTabIngress,
+                                            boolean hasWorker, boolean nullifyTrackerClinit,
+                                            boolean savxNotEligibleFieldPresent, boolean direct) {
+        if (direct && nullifyTrackerClinit && "<clinit>".equals(m.getName())) {
+            MutableMethodImplementation newImpl = new MutableMethodImplementation(0);
+            newImpl.addInstruction(new BuilderInstruction10x(Opcode.RETURN_VOID));
+            Method rewritten = new ImmutableMethod(
+                    m.getDefiningClass(),
+                    m.getName(),
+                    m.getParameters(),
+                    m.getReturnType(),
+                    m.getAccessFlags(),
+                    m.getAnnotations(),
+                    m.getHiddenApiRestrictions(),
+                    newImpl
+            );
+            if (outStats != null) {
+                outStats.trackerClinitSanitized++;
+            }
+            return rewritten;
+        } else if (hasWorker && isDoWorkMethod(m)) {
+            MutableMethodImplementation mutable = m.getImplementation() != null
+                    ? new MutableMethodImplementation(m.getImplementation())
+                    : null;
+            MutableMethodImplementation newImpl = neutralizeWorkerClass(classDef, mutable, outStats);
+            int flags = m.getAccessFlags() & ~(AccessFlags.ABSTRACT.getValue() | AccessFlags.NATIVE.getValue());
+            return new ImmutableMethod(
+                    m.getDefiningClass(),
+                    m.getName(),
+                    m.getParameters(),
+                    m.getReturnType(),
+                    flags,
+                    m.getAnnotations(),
+                    m.getHiddenApiRestrictions(),
+                    newImpl
+            );
+        } else if (stubAiEligibility && AiBytecodeRules.isEligibilityMethod(m, isAiClass)) {
+            Method stubbed = AiBytecodeRules.nullifyEligibilityMethod(m, outStats, isAiClass, savxNotEligibleFieldPresent);
+            return stubbed != null ? stubbed : m;
+        } else if (neutralizeTabIngress && AiBytecodeRules.isTabIngressMethod(m, classDef.getType())) {
+            Method stubbed = AiBytecodeRules.nullifyTabIngressMethod(m, outStats);
+            return stubbed != null ? stubbed : m;
+        } else {
+            MethodTransformationResult result = sanitizeMethod(m, options);
+            if (result.modified) {
+                if (outStats != null) outStats.merge(result.stats);
+                return result.method;
+            }
+            return m;
+        }
+    }
+
     /**
      * Sanitizes an entire DEX file in-place or to a new destination.
      */
     public static PrivacyStats sanitizeDex(File dexIn, File dexOut, PrivacyOptions options) throws Exception {
-        return sanitizeDex(dexIn, dexOut, options, null);
-    }
-
-    /**
-     * Sanitizes an entire DEX file with optional reachability index.
-     */
-    public static PrivacyStats sanitizeDex(File dexIn, File dexOut, PrivacyOptions options, DexReachabilityIndex reachabilityIndex) throws Exception {
         DexRepairEngine.repairHeader(dexIn);
         DexBackedDexFile dex = DexFileFactory.loadDexFile(dexIn, null);
+        boolean savxPresent = anyDeclaresSavxNotEligibleField(dex.getClasses());
         DexPool pool = new DexPool(dex.getOpcodes());
         PrivacyStats stats = new PrivacyStats();
 
         for (ClassDef classDef : dex.getClasses()) {
-            ClassDef sanitized = sanitizeClass(classDef, options, stats, reachabilityIndex);
+            ClassDef sanitized = sanitizeClass(classDef, options, stats, savxPresent);
             pool.internClass(DexDebugStripper.strip(sanitized));
         }
 
@@ -843,6 +787,7 @@ public final class PrivacyBytecodeEngine {
             MemoryDataStore store = new MemoryDataStore();
             pool.writeTo(store);
             byte[] data = Arrays.copyOf(store.getData(), store.getSize());
+            verifyDex(data);
             File parent = dexOut.getParentFile();
             if (parent != null) parent.mkdirs();
             try (OutputStream os = new FileOutputStream(dexOut)) {
@@ -854,51 +799,42 @@ public final class PrivacyBytecodeEngine {
     }
 
     /**
-     * Orchestrates multi-DEX streaming analysis and sanitization with granular audit reporting.
-     * Pass 1: Streaming cross-DEX reachability indexing to detect active invocation paths.
-     * Pass 2: Type-safe bytecode mutation, dead code elimination filtering, and dex assembly.
-     * Generates a populated PrivacyAuditReport with module-level metrics.
+     * Orchestrates multi-DEX streaming sanitization with granular audit reporting.
+     * Pass 1: cross-DEX pre-pass collecting only whether some ClassDef declares the static
+     * SavX NOT_ELIGIBLE field (gates the SavX sget stub). No reachability gating: an enabled
+     * option always patches, because manifest/reflective/virtual references defeat any index.
+     * Pass 2: bytecode mutation, DEX assembly, and post-write verification of each rewritten dex.
      */
     public static PrivacyAuditReport sanitizeApkWithAudit(File apkIn, File apkOut, PrivacyOptions options, APKLogger logger) throws Exception {
-        return sanitizeApkWithAudit(apkIn, apkOut, options, null, logger);
+        return sanitizeApkWithAudit(apkIn, apkOut, options, logger, null);
     }
 
     /**
-     * Orchestrates multi-DEX streaming analysis and sanitization with granular audit reporting
-     * using an optional pre-computed reachability index. If reachabilityIndex is null, builds it
-     * on Pass 1 across all classes*.dex entries.
+     * Orchestrates multi-DEX streaming sanitization with granular audit reporting and
+     * cooperative cancellation checkpoints between DEX scans, mutations, and APK repacking.
      */
-    public static PrivacyAuditReport sanitizeApkWithAudit(File apkIn, File apkOut, PrivacyOptions options, DexReachabilityIndex reachabilityIndex, APKLogger logger) throws Exception {
-        return sanitizeApkWithAudit(apkIn, apkOut, options, reachabilityIndex, logger, null);
-    }
-
-    /**
-     * Orchestrates multi-DEX streaming analysis and sanitization with granular audit reporting
-     * and cooperative cancellation checkpoints between DEX scans, mutations, and APK repacking.
-     */
-    public static PrivacyAuditReport sanitizeApkWithAudit(File apkIn, File apkOut, PrivacyOptions options, DexReachabilityIndex reachabilityIndex, APKLogger logger, Runnable checkpoint) throws Exception {
+    public static PrivacyAuditReport sanitizeApkWithAudit(File apkIn, File apkOut, PrivacyOptions options, APKLogger logger, Runnable checkpoint) throws Exception {
         if (options == null) options = PrivacyOptions.all();
 
         try (ApkModule module = ApkModule.loadApkFile(apkIn)) {
             module.setLoadDefaultFramework(false);
 
-            // Pass 1 (Reachability Scan): Stream through classes*.dex in ApkModule and build DexReachabilityIndex if needed
-            DexReachabilityIndex reachability = reachabilityIndex;
-            if (reachability == null) {
-                reachability = new DexReachabilityIndex();
-                for (InputSource source : module.getInputSources()) {
-                    if (checkpoint != null) checkpoint.run();
-                    String name = source.getName();
-                    if (!name.matches("classes\\d*\\.dex")) continue;
+            // Pass 1 (SavX field pre-pass): stream classes*.dex looking for the declaring class.
+            boolean savxNotEligiblePresent = false;
+            for (InputSource source : module.getInputSources()) {
+                if (savxNotEligiblePresent) break;
+                if (checkpoint != null) checkpoint.run();
+                String name = source.getName();
+                if (!name.matches("classes\\d*\\.dex")) continue;
 
-                    byte[] dexBytes = readAll(source.openStream());
-                    DexBackedDexFile dex = new DexBackedDexFile(opcodesForDex(dexBytes), dexBytes);
-                    dexBytes = null;
-                    reachability.indexDexFile(dex);
-                }
+                byte[] dexBytes = readAll(source.openStream());
+                DexBackedDexFile dex = new DexBackedDexFile(opcodesForDex(dexBytes), dexBytes);
+                dexBytes = null;
+                savxNotEligiblePresent = anyDeclaresSavxNotEligibleField(dex.getClasses());
+                dex = null;
             }
 
-            // Pass 2 (Mutation & Dead Code Filtering): Stream through classes*.dex with reachability index
+            // Pass 2 (Mutation): stream classes*.dex, patching whenever an option is enabled.
             PrivacyStats totalStats = new PrivacyStats();
 
             for (InputSource source : module.getInputSources()) {
@@ -914,7 +850,7 @@ public final class PrivacyBytecodeEngine {
                 boolean anyClassChanged = false;
 
                 for (ClassDef classDef : dex.getClasses()) {
-                    ClassDef sanitized = sanitizeClass(classDef, options, dexStats, reachability);
+                    ClassDef sanitized = sanitizeClass(classDef, options, dexStats, savxNotEligiblePresent);
                     if (sanitized != classDef) {
                         anyClassChanged = true;
                     }
@@ -934,6 +870,8 @@ public final class PrivacyBytecodeEngine {
                     pool.writeTo(store);
                     byte[] rewrittenDex = Arrays.copyOf(store.getData(), store.getSize());
                     store = null;
+                    // Fail this dex before it enters the module if the rewrite does not re-parse.
+                    verifyDex(rewrittenDex);
                     module.add(new ByteInputSource(rewrittenDex, name));
                     if (logger != null) {
                         logger.logMessage("Sanitized " + name + ": " + dexStats.totalMutations() + " privacy mutations");
@@ -947,22 +885,18 @@ public final class PrivacyBytecodeEngine {
             int telemetryMutations = totalStats.telemetryTotalMutations();
             ModuleAuditResult.Status telemetryStatus;
             String telemetryMsg;
-            int telemetryDeadCode = totalStats.telemetryDeadCodeSkipped;
             if (telemetryMutations > 0) {
                 telemetryStatus = ModuleAuditResult.Status.SUCCESS;
                 telemetryMsg = "Applied " + telemetryMutations + " telemetry mutations";
-            } else if (telemetryDeadCode > 0) {
-                telemetryStatus = ModuleAuditResult.Status.DEAD_CODE_SKIPPED;
-                telemetryMsg = "All telemetry candidates were uninvoked dead code; skipped to avoid placebo patching";
             } else {
                 telemetryStatus = ModuleAuditResult.Status.NOT_DETECTED;
-                telemetryMsg = "No active telemetry targets detected";
+                telemetryMsg = "No telemetry targets detected";
             }
             ModuleAuditResult telemetryResult = new ModuleAuditResult(
                     "Module A: Telemetry",
                     telemetryStatus,
                     telemetryMutations,
-                    telemetryDeadCode,
+                    0,
                     telemetryMsg
             );
 
@@ -970,13 +904,9 @@ public final class PrivacyBytecodeEngine {
             int aiMutations = totalStats.aiTotalMutations();
             ModuleAuditResult.Status aiStatus;
             String aiMsg;
-            int aiDeadCode = totalStats.aiDeadCodeSkipped;
             if (aiMutations > 0) {
                 aiStatus = ModuleAuditResult.Status.SUCCESS;
                 aiMsg = "Applied " + aiMutations + " AI assistant mutations";
-            } else if (aiDeadCode > 0) {
-                aiStatus = ModuleAuditResult.Status.DEAD_CODE_SKIPPED;
-                aiMsg = "All AI candidates were uninvoked dead code; skipped to avoid placebo patching";
             } else {
                 aiStatus = ModuleAuditResult.Status.NOT_DETECTED;
                 aiMsg = "No AI assistant targets detected";
@@ -985,7 +915,7 @@ public final class PrivacyBytecodeEngine {
                     "Module B: AI & Assistants",
                     aiStatus,
                     aiMutations,
-                    aiDeadCode,
+                    0,
                     aiMsg
             );
 
@@ -1028,18 +958,9 @@ public final class PrivacyBytecodeEngine {
 
     /**
      * Sanitizes all classes*.dex entries inside an APK, writing to a new output APK.
-     * Automatically builds DexReachabilityIndex on Pass 1.
      */
     public static PrivacyStats sanitizeApk(File apkIn, File apkOut, PrivacyOptions options, APKLogger logger) throws Exception {
-        return sanitizeApk(apkIn, apkOut, options, null, logger);
-    }
-
-    /**
-     * Sanitizes all classes*.dex entries inside an APK with optional reachability index.
-     * Automatically builds DexReachabilityIndex if null is passed.
-     */
-    public static PrivacyStats sanitizeApk(File apkIn, File apkOut, PrivacyOptions options, DexReachabilityIndex reachabilityIndex, APKLogger logger) throws Exception {
-        return sanitizeApkWithAudit(apkIn, apkOut, options, reachabilityIndex, logger).getSanitizationStats();
+        return sanitizeApkWithAudit(apkIn, apkOut, options, logger).getSanitizationStats();
     }
 
     // --- Helper Utilities ---
@@ -1120,26 +1041,130 @@ public final class PrivacyBytecodeEngine {
         return -1;
     }
 
-    private static String resolveKeyString(List<BuilderInstruction> instructions, int invokeIdx, int keyReg, Map<Integer, String> stringRegisters) {
-        if (stringRegisters.containsKey(keyReg)) {
-            return stringRegisters.get(keyReg);
+    /**
+     * Same-block tracked assignment only: a key register resolves solely from the forward
+     * string-register map (cleared at branches, labels, payloads and overwrites). There is
+     * deliberately no backward scan for a nearby const-string, which would unsoundly patch
+     * invokes whose key register holds a different value on the taken path. Unresolved
+     * (null) means: no patch and no threat.
+     */
+    private static String resolveKeyString(int keyReg, Map<Integer, String> stringRegisters) {
+        return stringRegisters != null ? stringRegisters.get(keyReg) : null;
+    }
+
+    /**
+     * Indexes of instructions that are branch targets (labels), including exception-handler
+     * entry points from {@code impl} when given. Callers clear their string-register maps at
+     * these indexes so a const-string assigned before a merge is never trusted after it.
+     */
+    static Set<Integer> computeLabelIndexes(List<? extends Instruction> instructions, MethodImplementation impl) {
+        Set<Integer> labels = new HashSet<>();
+        if (instructions == null || instructions.isEmpty()) return labels;
+        Map<Integer, Integer> addressToIndex = new HashMap<>();
+        int address = 0;
+        for (int idx = 0; idx < instructions.size(); idx++) {
+            addressToIndex.put(address, idx);
+            address += instructions.get(idx).getCodeUnits();
         }
-        int start = Math.max(0, invokeIdx - 10);
-        for (int j = invokeIdx - 1; j >= start; j--) {
-            Instruction prev = instructions.get(j);
-            Opcode op = prev.getOpcode();
-            if (op == Opcode.CONST_STRING || op == Opcode.CONST_STRING_JUMBO) {
-                if (prev instanceof OneRegisterInstruction && prev instanceof ReferenceInstruction) {
-                    if (((OneRegisterInstruction) prev).getRegisterA() == keyReg) {
-                        Object ref = ((ReferenceInstruction) prev).getReference();
-                        if (ref instanceof StringReference) {
-                            return ((StringReference) ref).getString();
-                        }
+        int addr = 0;
+        for (Instruction inst : instructions) {
+            if (inst instanceof OffsetInstruction) {
+                Integer targetIndex = addressToIndex.get(addr + ((OffsetInstruction) inst).getCodeOffset());
+                if (targetIndex != null) labels.add(targetIndex);
+            }
+            addr += inst.getCodeUnits();
+        }
+        if (impl != null) {
+            for (com.android.tools.smali.dexlib2.iface.TryBlock<? extends com.android.tools.smali.dexlib2.iface.ExceptionHandler> tb : impl.getTryBlocks()) {
+                for (com.android.tools.smali.dexlib2.iface.ExceptionHandler handler : tb.getExceptionHandlers()) {
+                    Integer targetIndex = addressToIndex.get(handler.getHandlerCodeAddress());
+                    if (targetIndex != null) labels.add(targetIndex);
+                }
+            }
+        }
+        return labels;
+    }
+
+    /**
+     * Normalizes a class descriptor from Java FQCN, slash path, or standard Dalvik format.
+     * (Kept here as the single normalization helper after reachability indexing was removed.)
+     */
+    public static String normalizeClassType(String type) {
+        if (type == null) return "";
+        type = type.trim();
+        if (type.isEmpty()) return "";
+        if (type.length() == 1) return type;
+        if (type.startsWith("[")) {
+            int bracketCount = 0;
+            while (bracketCount < type.length() && type.charAt(bracketCount) == '[') {
+                bracketCount++;
+            }
+            String component = type.substring(bracketCount);
+            return type.substring(0, bracketCount) + normalizeClassType(component);
+        }
+        if (type.startsWith("L") && type.endsWith(";")) {
+            type = type.substring(1, type.length() - 1);
+        }
+        return "L" + type.replace('.', '/') + ";";
+    }
+
+    /**
+     * Whether the given ClassDef itself declares the static SavX NOT_ELIGIBLE field the
+     * eligibility stub sgets: owning class is SavXEligibilityState, field name NOT_ELIGIBLE,
+     * field type equal to the owning class. Other classes declaring look-alike fields do not count.
+     */
+    public static boolean declaresSavxNotEligibleField(ClassDef classDef) {
+        if (classDef == null || !AiBytecodeRules.SAVX_ELIGIBILITY_STATE_CLASS.equals(normalizeClassType(classDef.getType()))) {
+            return false;
+        }
+        for (Field field : classDef.getStaticFields()) {
+            if ("NOT_ELIGIBLE".equals(field.getName())
+                    && AiBytecodeRules.SAVX_ELIGIBILITY_STATE_CLASS.equals(normalizeClassType(field.getType()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean anyDeclaresSavxNotEligibleField(Iterable<? extends ClassDef> classes) {
+        if (classes == null) return false;
+        for (ClassDef classDef : classes) {
+            if (declaresSavxNotEligibleField(classDef)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Post-write verification: re-parses {@code dexBytes} with DexBackedDexFile and walks every
+     * class, method, try block and instruction (resolving references) so a corrupt rewritten DEX
+     * fails here instead of being packed. Any parse failure propagates to the caller.
+     */
+    public static void verifyDex(byte[] dexBytes) throws Exception {
+        if (dexBytes == null || dexBytes.length == 0) {
+            throw new IllegalArgumentException("Invalid DEX: empty");
+        }
+        DexBackedDexFile dex = new DexBackedDexFile(opcodesForDex(dexBytes), dexBytes);
+        for (ClassDef classDef : dex.getClasses()) {
+            for (Method method : classDef.getMethods()) {
+                MethodImplementation impl = method.getImplementation();
+                if (impl == null) continue;
+                for (com.android.tools.smali.dexlib2.iface.TryBlock<? extends com.android.tools.smali.dexlib2.iface.ExceptionHandler> tb : impl.getTryBlocks()) {
+                    tb.getStartCodeAddress();
+                    tb.getCodeUnitCount();
+                    for (com.android.tools.smali.dexlib2.iface.ExceptionHandler handler : tb.getExceptionHandlers()) {
+                        handler.getHandlerCodeAddress();
+                        handler.getExceptionType();
+                    }
+                }
+                for (Instruction inst : impl.getInstructions()) {
+                    inst.getOpcode();
+                    inst.getCodeUnits();
+                    if (inst instanceof ReferenceInstruction) {
+                        ((ReferenceInstruction) inst).getReference();
                     }
                 }
             }
         }
-        return null;
     }
 
     private static byte[] readAll(InputStream is) throws Exception {

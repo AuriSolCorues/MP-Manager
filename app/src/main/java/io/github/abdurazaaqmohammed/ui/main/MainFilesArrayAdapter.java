@@ -589,6 +589,13 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
         notifyDataSetChanged();
     }
 
+    /** Cancels pending icon/size loads; MainActivity calls this on navigation. */
+    public void cancelIconLoader() {
+        if (iconLoader != null) {
+            iconLoader.cancel();
+        }
+    }
+
     /** Local directory test, memoized per listing. Never shells out. */
     private boolean isDirCached(File f) {
         if (f == null) return false;

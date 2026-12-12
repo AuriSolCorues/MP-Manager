@@ -61,7 +61,7 @@ public final class PrivacyAuditDialog {
     public static void showForApk(MainActivity context, File apkFile, String fileName) {
         if (apkFile == null || !apkFile.isFile()) return;
 
-        ProgressManager pm = new ProgressManager(context, true).show();
+        ProgressManager pm = new ProgressManager(context, true).setControllable(true).show();
         pm.setText("Auditing APK privacy...");
 
         AppExecutors.io().execute(() -> {
@@ -258,12 +258,13 @@ public final class PrivacyAuditDialog {
                 .setTitle(R.string.privacy_audit_title)
                 .setView(scrollView);
 
+        final boolean[] sign = new boolean[]{settings.getBoolean("autosign", true)};
+
         if (hasAnyExcisable) {
             root.addView(createDivider(context));
 
             // Auto-sign option (kept pinned outside the virtualized list for instant access)
             MaterialCheckBox autosign = new MaterialCheckBox(context);
-            final boolean[] sign = new boolean[]{settings.getBoolean("autosign", true)};
             autosign.setText("Auto-sign output APK after sanitization");
             autosign.setChecked(sign[0]);
             autosign.setOnCheckedChangeListener((bv, checked) -> {
@@ -273,15 +274,10 @@ public final class PrivacyAuditDialog {
             AppFont.applyTo(autosign);
             root.addView(autosign);
 
+            // Listener is (re)installed via setOnShowListener-style button override below so
+            // "select at least one threat" keeps the dialog open instead of dismissing it.
             builder.setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton(R.string.privacy_sanitize_btn, (d, w) -> {
-                        if (!hasAnySelected(report.threats)) {
-                            Extensions.showMessage(context, context.getString(R.string.privacy_nothing_selected));
-                            return;
-                        }
-                        settings.edit().putString("privacy_mode", selectedMode[0].name()).apply();
-                        sanitizeAndSave(context, apkFile, report, sign[0], selectedMode[0]);
-                    });
+                    .setPositiveButton(R.string.privacy_sanitize_btn, null);
         } else {
             builder.setPositiveButton(android.R.string.ok, null);
         }
@@ -291,14 +287,36 @@ public final class PrivacyAuditDialog {
             AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
             AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
             AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+            if (hasAnyExcisable) {
+                // Override via setOnShowListener: showHorizontal already showed the dialog, so
+                // also install now; on any re-show the listener reinstalls. The overridden
+                // click handler keeps the dialog open when nothing is selected.
+                Runnable installPositive = () -> {
+                    if (dialog.getButton(AlertDialog.BUTTON_POSITIVE) != null) {
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                            if (!hasAnySelected(report.threats)) {
+                                Extensions.showMessage(context, context.getString(R.string.privacy_nothing_selected));
+                                return;
+                            }
+                            settings.edit().putString("privacy_mode", selectedMode[0].name()).apply();
+                            dialog.dismiss();
+                            sanitizeAndSave(context, apkFile, report, sign[0], selectedMode[0]);
+                        });
+                    }
+                };
+                dialog.setOnShowListener(d -> installPositive.run());
+                installPositive.run();
+            }
         }
     }
 
     private static ImageButton createJumpButton(
             MainActivity context, int iconRes, int descRes, Runnable action) {
-        int size = Extensions.dp2px(context, 36);
+        int size = Extensions.dp2px(context, 48);
         int pad = Extensions.dp2px(context, 6);
         ImageButton btn = new ImageButton(context);
+        btn.setMinimumHeight(size);
+        btn.setMinimumWidth(size);
         btn.setLayoutParams(new LinearLayout.LayoutParams(size, size));
         btn.setPadding(pad, pad, pad, pad);
         btn.setImageResource(iconRes);
@@ -398,28 +416,52 @@ public final class PrivacyAuditDialog {
     }
 
     private static void sanitizeAndSave(MainActivity context, File apkFile, PrivacyAuditReport report, boolean doSign, SanitizationMode selectedMode) {
-        PrivacyOptions options = (selectedMode == SanitizationMode.AGGRESSIVE)
-                ? PrivacyOptions.aggressive()
-                : PrivacyOptions.standard();
-
-        if (!isAnySelected(report.threats, DetectedThreat.Category.LOG_LEAK)) {
-            options.stripLogging = false;
-        }
-        if (!isAnySelected(report.threats, DetectedThreat.Category.HARDWARE_FINGERPRINT)) {
-            options.emptyTelephonyIds = false;
-            options.neutralizeAdIds = false;
-            options.blankAndroidId = false;
-            options.blankHardwareSerial = false;
-            options.blankWifiMac = false;
-        }
-        if (!isAnySelected(report.threats, DetectedThreat.Category.SURVEILLANCE)) {
-            options.maskDeveloperMode = false;
-        }
-        if (!isAnySelected(report.threats, DetectedThreat.Category.TRACKER_SDK)) {
-            options.sinkholeTelemetryDomains = false;
-            options.neutralizeBackgroundWorkers = false;
-            options.suppressPeriodicWorkEnqueue = false;
-            options.nullifyTrackerClinit = false;
+        // Consent model: options are built strictly from SELECTED (checked, excisable)
+        // threats. Each engine flag is enabled only by a selected threat of its kind;
+        // nothing is enabled by category alone beyond its kind, and audit-only findings
+        // (tracker classes, DRM, root-required) enable nothing.
+        PrivacyOptions options = PrivacyOptions.none();
+        options.mode = selectedMode;
+        for (DetectedThreat t : report.threats) {
+            if (t == null || !isStaticExcisable(t) || !t.selectedForExcision) continue;
+            String title = t.title == null ? "" : t.title.toLowerCase(Locale.ROOT);
+            switch (t.category) {
+                case LOG_LEAK -> options.stripLogging = true;
+                case HARDWARE_FINGERPRINT -> {
+                    if (title.contains("telephony")) options.emptyTelephonyIds = true;
+                    if (title.contains("advertising id")) options.neutralizeAdIds = true;
+                    if (title.contains("android id")) options.blankAndroidId = true;
+                    if (title.contains("serial")) options.blankHardwareSerial = true;
+                    if (title.contains("mac address") || title.contains("wifi")) options.blankWifiMac = true;
+                }
+                case SURVEILLANCE -> {
+                    if (title.contains("developer mode") || title.contains("system property")) {
+                        options.maskDeveloperMode = true;
+                    }
+                }
+                case AI -> {
+                    options.nullifyAiAssistants = true;
+                    if (title.contains("eligibility")) options.stubAiEligibilityManagers = true;
+                    if (title.contains("tab") || title.contains("ingress")) {
+                        options.neutralizeAiTabIngress = true;
+                        options.neutraliseAiTabIngress = true;
+                    }
+                }
+                case DOMAIN -> {
+                    if (title.contains("ai endpoint")) {
+                        options.sinkholeAiDomains = true;
+                    } else if (title.contains("telemetry endpoint")) {
+                        options.sinkholeTelemetryDomains = true;
+                    }
+                }
+                case WORKER -> {
+                    options.neutralizeBackgroundWorkers = true;
+                    if (title.contains("periodic")) options.suppressPeriodicWorkEnqueue = true;
+                }
+                case TRACKER_SDK -> {
+                    // Audit-only finding: not selectable, enables no flag.
+                }
+            }
         }
 
         File outFile = FileUtils.getUnusedFile(new File(apkFile.getParentFile(),
@@ -428,29 +470,47 @@ public final class PrivacyAuditDialog {
         SignWrapper[] wrapper = new SignWrapper[1];
 
         Runnable doSanitize = () -> {
-            ProgressManager pm = new ProgressManager(context, true).show();
+            ProgressManager pm = new ProgressManager(context, true).setControllable(true).show();
             APKLogger logger = pm.getLogger();
             AppExecutors.io().execute(() -> {
+                boolean signFailed = false;
+                String signFailureDetail = "";
                 try {
                     pm.setText("Sanitizing DEX bytecode...");
                     PrivacyAuditReport auditResult = PrivacyBytecodeEngine.sanitizeApkWithAudit(
-                            apkFile, outFile, options, null, logger, pm.control()::checkpoint);
+                            apkFile, outFile, options, logger, pm.control()::checkpoint);
                     PrivacyStats stats = (auditResult != null && auditResult.getSanitizationStats() != null)
                             ? auditResult.getSanitizationStats()
                             : new PrivacyStats();
 
                     if (doSign && wrapper[0] != null && stats.totalMutations() > 0 && outFile.isFile()) {
+                        // Checkpoint before signing: a cancel here keeps the unsigned
+                        // output file and never signs it.
+                        pm.control().checkpoint();
                         pm.setText("Signing sanitized APK...");
                         try {
                             wrapper[0].signApk(outFile);
                         } catch (Throwable signErr) {
-                            //noinspection ResultOfMethodCallIgnored
-                            if (outFile.exists()) outFile.delete();
-                            throw signErr;
+                            if (TransferCancelledException.isCancellation(signErr)) {
+                                throw new TransferCancelledException("Operation cancelled");
+                            }
+                            // Keep the sanitized unsigned APK; report failure honestly below.
+                            signFailed = true;
+                            signFailureDetail = signErr.getMessage() != null
+                                    ? signErr.getMessage() : signErr.toString();
                         }
                     }
 
                     pm.dismiss();
+                    if (signFailed) {
+                        final String detail = signFailureDetail;
+                        AppExecutors.runOnUiIfAlive(context, () -> {
+                            Extensions.showMessage(context, "Signing failed (" + detail
+                                    + "). Sanitized APK kept unsigned at: " + outFile.getAbsolutePath());
+                            context.refreshAllPanes();
+                        });
+                        return;
+                    }
                     if (stats.totalMutations() == 0 || !outFile.isFile()) {
                         //noinspection ResultOfMethodCallIgnored
                         if (outFile.exists()) outFile.delete();
@@ -458,16 +518,30 @@ public final class PrivacyAuditDialog {
                                 Extensions.showMessage(context, context.getString(R.string.privacy_no_mutations)));
                         return;
                     }
+                    final int totalMutations = stats.totalMutations();
                     AppExecutors.runOnUiIfAlive(context, () -> {
-                        Extensions.showMessage(context, context.getString(
-                                R.string.privacy_done, stats.totalMutations()));
+                        String message = context.getString(R.string.privacy_done, totalMutations);
+                        if (!doSign) {
+                            message += " Unsigned output kept at: " + outFile.getAbsolutePath();
+                        }
+                        Extensions.showMessage(context, message);
                         context.refreshAllPanes();
                     });
                 } catch (Throwable t) {
                     pm.dismiss();
-                    //noinspection ResultOfMethodCallIgnored
-                    if (outFile.exists()) outFile.delete();
-                    if (!TransferCancelledException.isCancellation(t)) {
+                    if (TransferCancelledException.isCancellation(t)) {
+                        // Cancelled during/after sanitize: keep any unsigned output,
+                        // do not sign, do not delete, and do not claim success.
+                        final String keptPath = outFile.isFile() ? outFile.getAbsolutePath() : null;
+                        AppExecutors.runOnUiIfAlive(context, () -> {
+                            Extensions.showMessage(context, keptPath != null
+                                    ? "Sanitization cancelled. Unsigned output kept at: " + keptPath
+                                    : "Sanitization cancelled.");
+                            if (keptPath != null) context.refreshAllPanes();
+                        });
+                    } else {
+                        //noinspection ResultOfMethodCallIgnored
+                        if (outFile.exists()) outFile.delete();
                         AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(t));
                     }
                 }
@@ -497,7 +571,9 @@ public final class PrivacyAuditDialog {
 
     private static boolean isStaticExcisable(DetectedThreat t) {
         if (t == null || t.requiresRoot) return false;
-        if (t.excisionType == DetectedThreat.ExcisionType.MANIFEST_STRIP) return true;
+        // Audit-only findings (e.g. tracker SDK classes) are listed but never selectable.
+        if (t.excisionType == DetectedThreat.ExcisionType.AUDIT_ONLY
+                || t.excisionType == DetectedThreat.ExcisionType.MANIFEST_STRIP) return false;
         if (t.title == null) return false;
         return !(t.title.startsWith("DRM / Widevine")
                 || t.title.startsWith("Installed Packages Enumeration")
@@ -514,13 +590,6 @@ public final class PrivacyAuditDialog {
     private static boolean hasAnySelected(List<DetectedThreat> threats) {
         for (DetectedThreat t : threats) {
             if (isStaticExcisable(t) && t.selectedForExcision) return true;
-        }
-        return false;
-    }
-
-    private static boolean isAnySelected(List<DetectedThreat> threats, DetectedThreat.Category category) {
-        for (DetectedThreat t : threats) {
-            if (t.category == category && isStaticExcisable(t) && t.selectedForExcision) return true;
         }
         return false;
     }

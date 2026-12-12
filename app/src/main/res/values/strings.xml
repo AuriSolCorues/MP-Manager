@@ -2518,8 +2518,6 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="auto_backup_settings">Auto-backup preferences</string>
     <string name="auto_backup_settings_summary">Automatically save preferences on every change inside the MP Manager folder</string>
     <string name="auto_backup_path_label">Auto-backup file: %1$s</string>
-    <string name="cloud_backup_settings">Android cloud backup</string>
-    <string name="cloud_backup_settings_summary">Allow Android / Google Drive to back up and restore preferences across reinstalls (off by default)</string>
     <string name="first_run_restore_title">Preferences Backup Found</string>
     <string name="first_run_restore_message">A previous automatic preferences backup was found:\n%1$s\n\nLast saved: %2$s\n\nDo you want to restore your previous preferences?</string>
     <string name="first_run_restore_action">Restore</string>
@@ -3669,6 +3667,18 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="err_summary_no_app">No installed app can handle this file type, or Android blocked sharing directly from this location.\nInstall a compatible app or copy the file to internal storage first.</string>
     <string name="err_title_cancelled">Operation cancelled</string>
     <string name="err_summary_cancelled">The operation was cancelled or interrupted before finishing.\nStart it again if you still want to complete it.</string>
+    <string name="privacy_audit_title">Privacy &amp; Invasiveness Audit</string>
+    <string name="privacy_sanitize_btn">Sanitize &amp; Patch</string>
+    <string name="privacy_done">APK sanitized! %1$d privacy mutations applied.</string>
+    <string name="privacy_no_threats">No invasive privacy threats or tracking calls were found.</string>
+    <string name="privacy_hw_score">Hardware Fingerprinting: %d/100</string>
+    <string name="privacy_track_score">Tracking &amp; Telemetry: %d/100</string>
+    <string name="privacy_surv_score">Surveillance &amp; Probes: %d/100</string>
+    <string name="privacy_log_score">Debug Log Leaks: %d/100</string>
+    <string name="privacy_mode_standard_title">Standard Mode (safer)</string>
+    <string name="privacy_mode_standard_desc">Generally guarantees app remains stable, but may miss some targets in highly obfuscated or encrypted apps</string>
+    <string name="privacy_mode_aggressive_title">Aggressive Mode</string>
+    <string name="privacy_mode_aggressive_desc">Generally will kill all telemetry, but might also kill your app. If you try this and your app doesn\'t launch, try standard mode</string>
     <string name="privacy_nothing_selected">Select at least one threat to sanitize.</string>
     <string name="privacy_no_mutations">No active privacy targets needed patching; no file was created.</string>
 </resources>

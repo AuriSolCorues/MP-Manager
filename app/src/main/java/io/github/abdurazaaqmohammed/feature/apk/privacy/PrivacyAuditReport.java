@@ -84,8 +84,11 @@ public class PrivacyAuditReport implements Serializable {
         for (DetectedThreat t : threats) {
             switch (t.category) {
                 case HARDWARE_FINGERPRINT -> hwCount += t.occurrences;
-                case SURVEILLANCE -> survCount += t.occurrences;
-                case TRACKER_SDK -> trackCount += t.occurrences;
+                // AI assistant invasiveness is reported under the surveillance bucket;
+                // domain/worker telemetry under the tracker bucket. No separate score
+                // fields exist, and folding keeps the weighted overall formula unchanged.
+                case SURVEILLANCE, AI -> survCount += t.occurrences;
+                case TRACKER_SDK, DOMAIN, WORKER -> trackCount += t.occurrences;
                 case LOG_LEAK -> logCount += t.occurrences;
             }
         }

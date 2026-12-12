@@ -11,6 +11,8 @@ import com.android.tools.smali.dexlib2.iface.instruction.Instruction;
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction;
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction;
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction;
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction;
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference;
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference;
 import com.android.tools.smali.dexlib2.iface.reference.StringReference;
 import com.reandroid.apk.ApkModule;
@@ -49,6 +51,8 @@ public final class PrivacyScannerEngine {
     private static final String SYSTEM_PROPERTIES = "Landroid/os/SystemProperties;";
     private static final String ADVERTISING_INFO = "Lcom/google/android/gms/ads/identifier/AdvertisingIdClient$Info;";
     private static final String LOG_CLASS = "Landroid/util/Log;";
+    private static final String BUILD_CLASS = "Landroid/os/Build;";
+    private static final String WIFI_INFO_CLASS = "Landroid/net/wifi/WifiInfo;";
 
     private static final Set<String> ADB_SETTINGS_KEYS = new HashSet<>(Arrays.asList(
             "adb_enabled", "development_settings_enabled", "adb_wifi_enabled", "wireless_debugging_enabled"
@@ -150,7 +154,9 @@ public final class PrivacyScannerEngine {
                         "App embeds third-party user behavior and analytics tracking SDK.",
                         classType,
                         "<class>",
-                        DetectedThreat.ExcisionType.MANIFEST_STRIP,
+                        // Audit-only: the class is listed as a finding but its checkbox is
+                        // disabled; bytecode excision of a whole SDK class is not offered.
+                        DetectedThreat.ExcisionType.AUDIT_ONLY,
                         false
                 ));
                 classHasThreat = true;
@@ -158,9 +164,57 @@ public final class PrivacyScannerEngine {
             }
         }
 
+        // WorkManager telemetry worker subclass (scanner/engine congruent: telemetry-named
+        // Worker/ListenableWorker subclasses with a doWork() the engine can neutralize).
+        if (PrivacyBytecodeEngine.isTelemetryWorker(classDef)) {
+            report.addThreat(new DetectedThreat(
+                    DetectedThreat.Category.WORKER,
+                    "WorkManager Telemetry Worker",
+                    "Background telemetry worker subclass whose doWork() can be neutralized to success.",
+                    classType,
+                    "doWork",
+                    DetectedThreat.ExcisionType.NOP_INVOKE,
+                    false
+            ));
+            classHasThreat = true;
+        }
+
         List<Method> methods = new ArrayList<>();
         for (Method m : classDef.getDirectMethods()) methods.add(m);
         for (Method m : classDef.getVirtualMethods()) methods.add(m);
+
+        // AI assistant surface defined by this class (reusing the engine's own predicates,
+        // so a scanner AI threat always corresponds to a patch the engine would apply).
+        boolean aiClass = AiBytecodeRules.isAiControllerClass(classDef);
+        for (Method defined : methods) {
+            if (AiBytecodeRules.isEligibilityMethod(defined, aiClass)) {
+                boolean savx = AiBytecodeRules.isSavXEligibilityReturn(defined.getReturnType());
+                report.addThreat(new DetectedThreat(
+                        DetectedThreat.Category.AI,
+                        savx ? "AI Eligibility (SavX)" : "AI Eligibility (boolean)",
+                        savx
+                                ? "AI eligibility evaluation returning a SavX state (stubbed to NOT_ELIGIBLE when that field exists)."
+                                : "AI eligibility gate returning a boolean (stubbed to false).",
+                        classType,
+                        defined.getName(),
+                        savx ? DetectedThreat.ExcisionType.BLANK_RETURN_STRING : DetectedThreat.ExcisionType.FORCE_INT_ZERO,
+                        false
+                ));
+                classHasThreat = true;
+            }
+            if (AiBytecodeRules.isTabIngressMethod(defined, classType)) {
+                report.addThreat(new DetectedThreat(
+                        DetectedThreat.Category.AI,
+                        "AI Tab Ingress (" + defined.getName() + ")",
+                        "AI assistant tab/activity ingress point (neutralized to a no-op).",
+                        classType,
+                        defined.getName(),
+                        DetectedThreat.ExcisionType.NOP_INVOKE,
+                        false
+                ));
+                classHasThreat = true;
+            }
+        }
 
         for (Method method : methods) {
             MethodImplementation impl = method.getImplementation();
@@ -172,18 +226,90 @@ public final class PrivacyScannerEngine {
             }
 
             Map<Integer, String> stringRegisters = new HashMap<>();
+            // Branch targets (labels) and handler entries merge control flow; tracked
+            // const-strings from before a merge must not be trusted after it.
+            java.util.Set<Integer> labelIndexes = PrivacyBytecodeEngine.computeLabelIndexes(instructions, impl);
 
             for (int i = 0; i < instructions.size(); i++) {
                 Instruction inst = instructions.get(i);
                 Opcode op = inst.getOpcode();
+                if (labelIndexes.contains(i)
+                        || op == Opcode.PACKED_SWITCH_PAYLOAD || op == Opcode.SPARSE_SWITCH_PAYLOAD) {
+                    stringRegisters.clear();
+                }
 
-                // String register tracking
+                // String register tracking (same-block assignments only; see resolveKeyString)
                 if (op == Opcode.CONST_STRING || op == Opcode.CONST_STRING_JUMBO) {
                     if (inst instanceof OneRegisterInstruction && inst instanceof ReferenceInstruction) {
                         int reg = ((OneRegisterInstruction) inst).getRegisterA();
                         Object ref = ((ReferenceInstruction) inst).getReference();
                         if (ref instanceof StringReference) {
-                            stringRegisters.put(reg, ((StringReference) ref).getString());
+                            String constValue = ((StringReference) ref).getString();
+                            stringRegisters.put(reg, constValue);
+                            if (DomainSinkholer.isAiEndpoint(constValue)) {
+                                report.addThreat(new DetectedThreat(
+                                        DetectedThreat.Category.DOMAIN,
+                                        "AI Endpoint Domain",
+                                        "AI/LLM endpoint string sinkholed to loopback: " + constValue,
+                                        classType,
+                                        method.getName(),
+                                        DetectedThreat.ExcisionType.BLANK_RETURN_STRING,
+                                        false
+                                ));
+                                classHasThreat = true;
+                            } else if (DomainSinkholer.isTelemetryEndpoint(constValue)) {
+                                report.addThreat(new DetectedThreat(
+                                        DetectedThreat.Category.DOMAIN,
+                                        "Telemetry Endpoint Domain",
+                                        "Telemetry/analytics endpoint string sinkholed to loopback: " + constValue,
+                                        classType,
+                                        method.getName(),
+                                        DetectedThreat.ExcisionType.BLANK_RETURN_STRING,
+                                        false
+                                ));
+                                classHasThreat = true;
+                            }
+                        }
+                    }
+                } else if (op == Opcode.MOVE_OBJECT || op == Opcode.MOVE_OBJECT_16 || op == Opcode.MOVE_OBJECT_FROM16) {
+                    if (inst instanceof TwoRegisterInstruction) {
+                        int dest = ((TwoRegisterInstruction) inst).getRegisterA();
+                        int src = ((TwoRegisterInstruction) inst).getRegisterB();
+                        if (stringRegisters.containsKey(src)) {
+                            stringRegisters.put(dest, stringRegisters.get(src));
+                        } else {
+                            stringRegisters.remove(dest);
+                        }
+                    }
+                } else if (inst instanceof com.android.tools.smali.dexlib2.iface.instruction.OffsetInstruction
+                        || op == Opcode.PACKED_SWITCH || op == Opcode.SPARSE_SWITCH) {
+                    stringRegisters.clear();
+                } else if (op.setsRegister() && inst instanceof OneRegisterInstruction) {
+                    int dest = ((OneRegisterInstruction) inst).getRegisterA();
+                    stringRegisters.remove(dest);
+                    if (op.setsWideRegister()) {
+                        stringRegisters.remove(dest + 1);
+                    }
+                }
+
+                // Build.SERIAL field read (a field reference, not an invoke)
+                if (inst instanceof ReferenceInstruction) {
+                    Object fieldRefObj = ((ReferenceInstruction) inst).getReference();
+                    if (fieldRefObj instanceof FieldReference) {
+                        FieldReference fr = (FieldReference) fieldRefObj;
+                        if (BUILD_CLASS.equals(fr.getDefiningClass())
+                                && "SERIAL".equals(fr.getName())
+                                && "Ljava/lang/String;".equals(fr.getType())) {
+                            report.addThreat(new DetectedThreat(
+                                    DetectedThreat.Category.HARDWARE_FINGERPRINT,
+                                    "Hardware Serial (Build.SERIAL)",
+                                    "Reads the hardware serial number field.",
+                                    classType,
+                                    method.getName(),
+                                    DetectedThreat.ExcisionType.BLANK_RETURN_STRING,
+                                    false
+                            ));
+                            classHasThreat = true;
                         }
                     }
                 }
@@ -227,7 +353,7 @@ public final class PrivacyScannerEngine {
                         else if (SETTINGS_SECURE.equals(defClass) && ("getString".equals(mName) || "getStringForUser".equals(mName))) {
                             int keyReg = getArgumentRegister(inst, 1);
                             if (keyReg >= 0) {
-                                String key = resolveKeyString(instructions, i, keyReg, stringRegisters);
+                                String key = resolveKeyString(keyReg, stringRegisters);
                                 if ("android_id".equalsIgnoreCase(key)) {
                                     report.addThreat(new DetectedThreat(
                                             DetectedThreat.Category.HARDWARE_FINGERPRINT,
@@ -278,7 +404,7 @@ public final class PrivacyScannerEngine {
                                 && ("getInt".equals(mName) || "getLong".equals(mName))) {
                             int keyReg = getArgumentRegister(inst, 1);
                             if (keyReg >= 0) {
-                                String key = resolveKeyString(instructions, i, keyReg, stringRegisters);
+                                String key = resolveKeyString(keyReg, stringRegisters);
                                 if (key != null && ADB_SETTINGS_KEYS.contains(key)) {
                                     report.addThreat(new DetectedThreat(
                                             DetectedThreat.Category.SURVEILLANCE,
@@ -298,7 +424,7 @@ public final class PrivacyScannerEngine {
                         else if (SYSTEM_PROPERTIES.equals(defClass) && "get".equals(mName)) {
                             int keyReg = getArgumentRegister(inst, 0);
                             if (keyReg >= 0) {
-                                String key = resolveKeyString(instructions, i, keyReg, stringRegisters);
+                                String key = resolveKeyString(keyReg, stringRegisters);
                                 if (key != null && ADB_PROPERTY_KEYS.contains(key)) {
                                     report.addThreat(new DetectedThreat(
                                             DetectedThreat.Category.SURVEILLANCE,
@@ -342,6 +468,34 @@ public final class PrivacyScannerEngine {
                             ));
                             classHasThreat = true;
                         }
+
+                        // 10. Hardware Fingerprinting: Build.getSerial()
+                        else if (BUILD_CLASS.equals(defClass) && "getSerial".equals(mName)) {
+                            report.addThreat(new DetectedThreat(
+                                    DetectedThreat.Category.HARDWARE_FINGERPRINT,
+                                    "Hardware Serial (Build.getSerial)",
+                                    "Queries the hardware serial number.",
+                                    classType,
+                                    method.getName(),
+                                    DetectedThreat.ExcisionType.BLANK_RETURN_STRING,
+                                    false
+                            ));
+                            classHasThreat = true;
+                        }
+
+                        // 11. Hardware Fingerprinting: WifiInfo.getMacAddress()
+                        else if (WIFI_INFO_CLASS.equals(defClass) && "getMacAddress".equals(mName)) {
+                            report.addThreat(new DetectedThreat(
+                                    DetectedThreat.Category.HARDWARE_FINGERPRINT,
+                                    "WiFi MAC Address (WifiInfo.getMacAddress)",
+                                    "Queries the Wi-Fi MAC address used for fingerprinting.",
+                                    classType,
+                                    method.getName(),
+                                    DetectedThreat.ExcisionType.BLANK_RETURN_STRING,
+                                    false
+                            ));
+                            classHasThreat = true;
+                        }
                     }
                 }
             }
@@ -377,26 +531,13 @@ public final class PrivacyScannerEngine {
         return -1;
     }
 
-    private static String resolveKeyString(List<Instruction> instructions, int invokeIdx, int keyReg, Map<Integer, String> stringRegisters) {
-        if (stringRegisters.containsKey(keyReg)) {
-            return stringRegisters.get(keyReg);
-        }
-        int start = Math.max(0, invokeIdx - 10);
-        for (int j = invokeIdx - 1; j >= start; j--) {
-            Instruction prev = instructions.get(j);
-            Opcode op = prev.getOpcode();
-            if (op == Opcode.CONST_STRING || op == Opcode.CONST_STRING_JUMBO) {
-                if (prev instanceof OneRegisterInstruction && prev instanceof ReferenceInstruction) {
-                    if (((OneRegisterInstruction) prev).getRegisterA() == keyReg) {
-                        Object ref = ((ReferenceInstruction) prev).getReference();
-                        if (ref instanceof StringReference) {
-                            return ((StringReference) ref).getString();
-                        }
-                    }
-                }
-            }
-        }
-        return null;
+    /**
+     * Same-block tracked assignment only: the forward string-register map is cleared at
+     * branches, labels (branch/handler targets), switch payloads and register overwrites,
+     * so an unresolved key yields no threat. No backward scan of nearby instructions.
+     */
+    private static String resolveKeyString(int keyReg, Map<Integer, String> stringRegisters) {
+        return stringRegisters != null ? stringRegisters.get(keyReg) : null;
     }
 
     private static byte[] readAll(InputStream is) throws Exception {

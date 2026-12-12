@@ -11,7 +11,10 @@ public class DetectedThreat implements Serializable {
         HARDWARE_FINGERPRINT,
         SURVEILLANCE,
         TRACKER_SDK,
-        LOG_LEAK
+        LOG_LEAK,
+        AI,
+        DOMAIN,
+        WORKER
     }
 
     public enum ExcisionType {
@@ -19,7 +22,9 @@ public class DetectedThreat implements Serializable {
         BLANK_RETURN_STRING,
         FORCE_BOOLEAN_TRUE,
         FORCE_INT_ZERO,
-        MANIFEST_STRIP
+        MANIFEST_STRIP,
+        /** Audit-only finding: listed for the user but never selectable for excision. */
+        AUDIT_ONLY
     }
 
     public final Category category;

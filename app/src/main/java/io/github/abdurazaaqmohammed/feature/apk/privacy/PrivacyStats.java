@@ -36,6 +36,8 @@ public class PrivacyStats implements Serializable {
     public int telemetryDeadCodeSkipped = 0;
     public int aiDeadCodeSkipped = 0;
     public int classesModified = 0;
+    /** Methods skipped during sanitization because rewriting them threw; the rest of the class still patches. */
+    public int methodsSkipped = 0;
 
     /**
      * Total count of mutations applied across Module A (Telemetry) only.
@@ -88,6 +90,7 @@ public class PrivacyStats implements Serializable {
         int totalDead = this.telemetryDeadCodeSkipped + this.aiDeadCodeSkipped;
         this.deadCodeSkipped = totalDead > 0 ? totalDead : (this.deadCodeSkipped + other.deadCodeSkipped);
         this.classesModified += other.classesModified;
+        this.methodsSkipped += other.methodsSkipped;
     }
 
     @Override

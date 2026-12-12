@@ -33,6 +33,9 @@ public class PrivacyOptions implements Serializable {
     /** Sinkhole known telemetry, analytics, and tracking URLs to 127.0.0.1:0. */
     public boolean sinkholeTelemetryDomains = true;
 
+    /** Sinkhole known AI / LLM endpoints to 127.0.0.1:0. Off by default; enabled only from a selected AI-domain threat. */
+    public boolean sinkholeAiDomains = false;
+
     /** Neutralize WorkManager telemetry workers to return Result.success() immediately. */
     public boolean neutralizeBackgroundWorkers = true;
 
@@ -62,20 +65,18 @@ public class PrivacyOptions implements Serializable {
     // Module B: Generative AI & Assistant Nullification
     // ==========================================
 
+    // AI mutations are opt-in via a selected AI threat only; they never default on.
     /** Nullify GenAI assistant components, state managers, and controllers. */
-    public boolean nullifyAiAssistants = true;
-
-    /** Force experiment weblab treatments (IMobileWeblab / LaunchDarkly) to Control ("C") or false. */
-    public boolean forceAiExperimentControl = true;
+    public boolean nullifyAiAssistants = false;
 
     /** Stub AI eligibility manager getters and evaluation methods to false / NOT_ELIGIBLE. */
-    public boolean stubAiEligibilityManagers = true;
+    public boolean stubAiEligibilityManagers = false;
 
     /** Neutralize UI tab items and activity ingress points for AI assistants. */
-    public boolean neutralizeAiTabIngress = true;
+    public boolean neutralizeAiTabIngress = false;
 
     /** Alias for neutralizeAiTabIngress for alternate spelling compatibility. */
-    public boolean neutraliseAiTabIngress = true;
+    public boolean neutraliseAiTabIngress = false;
 
     public PrivacyOptions() {
     }
@@ -99,7 +100,7 @@ public class PrivacyOptions implements Serializable {
     public PrivacyOptions(boolean stripLogging, boolean emptyTelephonyIds,
                           boolean neutralizeAdIds, boolean maskDeveloperMode,
                           boolean sinkholeTelemetryDomains, boolean neutralizeBackgroundWorkers,
-                          boolean nullifyAiAssistants, boolean forceAiExperimentControl,
+                          boolean nullifyAiAssistants,
                           boolean stubAiEligibilityManagers, boolean neutralizeAiTabIngress) {
         this.stripLogging = stripLogging;
         this.emptyTelephonyIds = emptyTelephonyIds;
@@ -108,7 +109,6 @@ public class PrivacyOptions implements Serializable {
         this.sinkholeTelemetryDomains = sinkholeTelemetryDomains;
         this.neutralizeBackgroundWorkers = neutralizeBackgroundWorkers;
         this.nullifyAiAssistants = nullifyAiAssistants;
-        this.forceAiExperimentControl = forceAiExperimentControl;
         this.stubAiEligibilityManagers = stubAiEligibilityManagers;
         this.neutralizeAiTabIngress = neutralizeAiTabIngress;
         this.neutraliseAiTabIngress = neutralizeAiTabIngress;
@@ -130,12 +130,12 @@ public class PrivacyOptions implements Serializable {
         options.neutralizeAdIds = true;
         options.maskDeveloperMode = true;
         options.sinkholeTelemetryDomains = true;
+        options.sinkholeAiDomains = false;
         options.neutralizeBackgroundWorkers = true;
-        options.nullifyAiAssistants = true;
-        options.forceAiExperimentControl = true;
-        options.stubAiEligibilityManagers = true;
-        options.neutralizeAiTabIngress = true;
-        options.neutraliseAiTabIngress = true;
+        options.nullifyAiAssistants = false;
+        options.stubAiEligibilityManagers = false;
+        options.neutralizeAiTabIngress = false;
+        options.neutraliseAiTabIngress = false;
         return options;
     }
 
@@ -156,21 +156,23 @@ public class PrivacyOptions implements Serializable {
         options.neutralizeAdIds = true;
         options.maskDeveloperMode = true;
         options.sinkholeTelemetryDomains = true;
+        options.sinkholeAiDomains = false;
         options.neutralizeBackgroundWorkers = true;
-        options.nullifyAiAssistants = true;
-        options.forceAiExperimentControl = true;
-        options.stubAiEligibilityManagers = true;
-        options.neutralizeAiTabIngress = true;
-        options.neutraliseAiTabIngress = true;
+        options.nullifyAiAssistants = false;
+        options.stubAiEligibilityManagers = false;
+        options.neutralizeAiTabIngress = false;
+        options.neutraliseAiTabIngress = false;
         return options;
     }
 
     public static PrivacyOptions all() {
-        return new PrivacyOptions(true, true, true, true, true, true, true, true, true, true);
+        PrivacyOptions options = new PrivacyOptions(true, true, true, true, true, true, true, true, true);
+        options.sinkholeAiDomains = true;
+        return options;
     }
 
     public static PrivacyOptions none() {
-        return new PrivacyOptions(false, false, false, false, false, false, false, false, false, false);
+        return new PrivacyOptions(false, false, false, false, false, false, false, false, false);
     }
 
     public static Builder builder() {
@@ -187,6 +189,7 @@ public class PrivacyOptions implements Serializable {
         private boolean neutralizeAdIds = true;
         private boolean maskDeveloperMode = true;
         private boolean sinkholeTelemetryDomains = true;
+        private boolean sinkholeAiDomains = false;
         private boolean neutralizeBackgroundWorkers = true;
 
         private boolean blankAndroidId = false;
@@ -196,10 +199,9 @@ public class PrivacyOptions implements Serializable {
         private boolean nullifyTrackerClinit = false;
         private boolean deepStructuralAnalysis = false;
 
-        private boolean nullifyAiAssistants = true;
-        private boolean forceAiExperimentControl = true;
-        private boolean stubAiEligibilityManagers = true;
-        private boolean neutralizeAiTabIngress = true;
+        private boolean nullifyAiAssistants = false;
+        private boolean stubAiEligibilityManagers = false;
+        private boolean neutralizeAiTabIngress = false;
 
         public Builder setMode(SanitizationMode mode) {
             this.mode = mode;
@@ -261,6 +263,11 @@ public class PrivacyOptions implements Serializable {
             return this;
         }
 
+        public Builder setSinkholeAiDomains(boolean sinkholeAiDomains) {
+            this.sinkholeAiDomains = sinkholeAiDomains;
+            return this;
+        }
+
         public Builder setNeutralizeBackgroundWorkers(boolean neutralizeBackgroundWorkers) {
             this.neutralizeBackgroundWorkers = neutralizeBackgroundWorkers;
             return this;
@@ -268,11 +275,6 @@ public class PrivacyOptions implements Serializable {
 
         public Builder setNullifyAiAssistants(boolean nullifyAiAssistants) {
             this.nullifyAiAssistants = nullifyAiAssistants;
-            return this;
-        }
-
-        public Builder setForceAiExperimentControl(boolean forceAiExperimentControl) {
-            this.forceAiExperimentControl = forceAiExperimentControl;
             return this;
         }
 
@@ -295,9 +297,10 @@ public class PrivacyOptions implements Serializable {
             PrivacyOptions options = new PrivacyOptions(
                     stripLogging, emptyTelephonyIds, neutralizeAdIds,
                     maskDeveloperMode, sinkholeTelemetryDomains, neutralizeBackgroundWorkers,
-                    nullifyAiAssistants, forceAiExperimentControl, stubAiEligibilityManagers,
+                    nullifyAiAssistants, stubAiEligibilityManagers,
                     neutralizeAiTabIngress
             );
+            options.sinkholeAiDomains = sinkholeAiDomains;
             options.mode = mode;
             options.blankAndroidId = blankAndroidId;
             options.blankHardwareSerial = blankHardwareSerial;

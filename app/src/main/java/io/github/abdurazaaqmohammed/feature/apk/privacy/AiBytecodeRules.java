@@ -2,7 +2,6 @@ package io.github.abdurazaaqmohammed.feature.apk.privacy;
 
 import com.android.tools.smali.dexlib2.AccessFlags;
 import com.android.tools.smali.dexlib2.Opcode;
-import com.android.tools.smali.dexlib2.builder.BuilderInstruction;
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation;
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction10x;
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction11x;
@@ -11,21 +10,15 @@ import com.android.tools.smali.dexlib2.iface.ClassDef;
 import com.android.tools.smali.dexlib2.iface.Method;
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction;
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction;
-import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction;
-import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction;
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction;
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference;
-import com.android.tools.smali.dexlib2.iface.reference.MethodReference;
-import com.android.tools.smali.dexlib2.iface.reference.StringReference;
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod;
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableFieldReference;
-import com.android.tools.smali.dexlib2.immutable.reference.ImmutableStringReference;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -35,10 +28,11 @@ import java.util.regex.Pattern;
  * Handles:
  * 1. Universal Boolean eligibility stubs (isEligible, isEnabled, supportsAssistant, getSupportsAssistant,
  *    isAiEnabled, isRufusEnabled) on AI controller/manager classes.
- * 2. Object eligibility stubs for Amazon SavX (evaluateEligibility() -> NOT_ELIGIBLE).
- * 3. Cloud experiment gates (IMobileWeblab / LaunchDarkly treatment callsites forced to "C" or false).
- * 4. UI tab and activity ingress neutralization (BottomTabsBarSavXController, Rufus ingress points).
- * 5. Reachability-aware dead code verification.
+ * 2. Object eligibility stubs for Amazon SavX (evaluateEligibility() -> NOT_ELIGIBLE), only when the
+ *    target class actually declares that static field (see savxNotEligibleFieldPresent).
+ * 3. UI tab and activity ingress neutralization (BottomTabsBarSavXController, Rufus ingress points).
+ * <p>Experiment-name forcing ("C"/false by method-name regex) is intentionally absent: eligibility
+ * stubbing above is the AI mechanism, and reachability never gates a patch.</p>
  */
 public final class AiBytecodeRules {
 
@@ -49,16 +43,6 @@ public final class AiBytecodeRules {
 
     public static final Pattern AI_CONTROLLER_CLASS_PATTERN = Pattern.compile(
             ".*(savx|rufus|assistant|sparky|copilot|genai|ai_?chat|userfeaturemanager).*",
-            Pattern.CASE_INSENSITIVE
-    );
-
-    public static final Pattern EXPERIMENT_NAME_PATTERN = Pattern.compile(
-            ".*(rufus|assistant|sparky|copilot|genai|ai_?chat).*",
-            Pattern.CASE_INSENSITIVE
-    );
-
-    private static final Pattern EXPERIMENT_GATE_OWNER_OR_METHOD_PATTERN = Pattern.compile(
-            ".*(weblab|launchdarkly|experiment|featuregate|featureflag|treatment|variation|rufus|savx|assistant|copilot|genai|getflag|isfeatureenabled|checkfeature).*",
             Pattern.CASE_INSENSITIVE
     );
 
@@ -123,7 +107,7 @@ public final class AiBytecodeRules {
      */
     public static boolean isSavXEligibilityReturn(String returnType) {
         if (returnType == null || returnType.startsWith("[")) return false;
-        String norm = DexReachabilityIndex.normalizeClassType(returnType);
+        String norm = PrivacyBytecodeEngine.normalizeClassType(returnType);
         return SAVX_ELIGIBILITY_STATE_CLASS.equals(norm);
     }
 
@@ -167,9 +151,11 @@ public final class AiBytecodeRules {
 
     /**
      * Stubs an AI eligibility method to return false (for boolean) or NOT_ELIGIBLE (for SavX).
-     * Respects reachabilityIndex if provided.
+     * The SavX sget stub is only emitted when {@code savxNotEligibleFieldPresent} is true, i.e. some
+     * ClassDef in dex declares {@code SavXEligibilityState.NOT_ELIGIBLE} with its own type; without
+     * that field the sget would reference a missing field and fail verification at runtime.
      */
-    public static Method nullifyEligibilityMethod(Method method, DexReachabilityIndex reachabilityIndex, PrivacyStats stats, boolean isAiClass) {
+    public static Method nullifyEligibilityMethod(Method method, PrivacyStats stats, boolean isAiClass, boolean savxNotEligibleFieldPresent) {
         if (method == null) return null;
         if (method.getImplementation() == null
                 || (method.getAccessFlags() & (AccessFlags.ABSTRACT.getValue() | AccessFlags.NATIVE.getValue())) != 0) {
@@ -178,13 +164,7 @@ public final class AiBytecodeRules {
         if (!isEligibilityMethod(method, isAiClass)) {
             return method;
         }
-
-        // Reachability dead code check
-        if (reachabilityIndex != null && !isMethodReferenced(reachabilityIndex, method)) {
-            if (stats != null) {
-                stats.aiDeadCodeSkipped++;
-                stats.deadCodeSkipped++;
-            }
+        if (isSavXEligibilityReturn(method.getReturnType()) && !savxNotEligibleFieldPresent) {
             return method;
         }
 
@@ -232,10 +212,11 @@ public final class AiBytecodeRules {
     }
 
     /**
-     * Overload for backward compatibility using class descriptor.
+     * Overload deriving the AI-class flag from the defining class. The SavX field is assumed
+     * absent, so SavX-returning methods are left untouched by this overload.
      */
-    public static Method nullifyEligibilityMethod(Method method, DexReachabilityIndex reachabilityIndex, PrivacyStats stats) {
-        return nullifyEligibilityMethod(method, reachabilityIndex, stats, isAiControllerClass(method != null ? method.getDefiningClass() : null));
+    public static Method nullifyEligibilityMethod(Method method, PrivacyStats stats) {
+        return nullifyEligibilityMethod(method, stats, isAiControllerClass(method != null ? method.getDefiningClass() : null), false);
     }
 
     /**
@@ -276,24 +257,14 @@ public final class AiBytecodeRules {
 
     /**
      * Neutralizes a tab ingress or activity ingress method to a safe no-op return.
-     * Respects reachabilityIndex if provided.
      */
-    public static Method nullifyTabIngressMethod(Method method, DexReachabilityIndex reachabilityIndex, PrivacyStats stats) {
+    public static Method nullifyTabIngressMethod(Method method, PrivacyStats stats) {
         if (method == null) return null;
         if (method.getImplementation() == null
                 || (method.getAccessFlags() & (AccessFlags.ABSTRACT.getValue() | AccessFlags.NATIVE.getValue())) != 0) {
             return method;
         }
         if (!isTabIngressMethod(method, method.getDefiningClass())) {
-            return method;
-        }
-
-        // Reachability dead code check
-        if (reachabilityIndex != null && !isMethodReferenced(reachabilityIndex, method)) {
-            if (stats != null) {
-                stats.aiDeadCodeSkipped++;
-                stats.deadCodeSkipped++;
-            }
             return method;
         }
 
@@ -337,136 +308,7 @@ public final class AiBytecodeRules {
         );
     }
 
-    /**
-     * Checks if an invoke instruction is an experiment gate invocation matching AI experiment patterns.
-     */
-    public static boolean isExperimentGateInvocation(Instruction inst, MethodReference mr, List<BuilderInstruction> instructions, int invokeIdx, Map<Integer, String> stringRegisters) {
-        if (inst == null || mr == null) return false;
-
-        // Check if method name itself matches AI patterns
-        if (EXPERIMENT_NAME_PATTERN.matcher(mr.getName()).matches()) {
-            return true;
-        }
-
-        // Only match experiment key arguments when owner class or method name resembles a feature/experiment gate
-        boolean plausibleGate = EXPERIMENT_GATE_OWNER_OR_METHOD_PATTERN.matcher(mr.getDefiningClass()).matches()
-                || EXPERIMENT_GATE_OWNER_OR_METHOD_PATTERN.matcher(mr.getName()).matches();
-        if (!plausibleGate) {
-            return false;
-        }
-
-        // Check argument registers for experiment string matching
-        List<Integer> argRegs = getArgumentRegisters(inst);
-        for (int reg : argRegs) {
-            String str = resolveKeyString(instructions, invokeIdx, reg, stringRegisters);
-            if (str != null && EXPERIMENT_NAME_PATTERN.matcher(str).matches()) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Intercepts a WebLab / LaunchDarkly treatment callsite.
-     * If instructionIndex points to an invoke instruction, inspects and replaces the following
-     * move-result / move-result-object instruction with "C" (for String) or 0 (for boolean).
-     * If instructionIndex points directly to a move-result / move-result-object instruction,
-     * replaces it directly.
-     */
-    public static boolean interceptWebLabTreatment(MutableMethodImplementation mutable, int instructionIndex, PrivacyStats stats) {
-        if (mutable == null || instructionIndex < 0 || instructionIndex >= mutable.getInstructions().size()) {
-            return false;
-        }
-
-        Instruction inst = mutable.getInstructions().get(instructionIndex);
-        Opcode op = inst.getOpcode();
-
-        // Case 1: instructionIndex is the invoke instruction
-        if (PrivacyBytecodeEngine.isInvoke(op)) {
-            if (inst instanceof ReferenceInstruction) {
-                Object ref = ((ReferenceInstruction) inst).getReference();
-                if (ref instanceof MethodReference) {
-                    MethodReference mr = (MethodReference) ref;
-                    String returnType = mr.getReturnType();
-                    if (instructionIndex + 1 < mutable.getInstructions().size()) {
-                        Instruction next = mutable.getInstructions().get(instructionIndex + 1);
-                        if ("Ljava/lang/String;".equals(returnType)) {
-                            if (next.getOpcode() == Opcode.MOVE_RESULT_OBJECT && next instanceof OneRegisterInstruction) {
-                                int reg = ((OneRegisterInstruction) next).getRegisterA();
-                                mutable.replaceInstruction(instructionIndex + 1, new BuilderInstruction21c(
-                                        Opcode.CONST_STRING,
-                                        reg,
-                                        new ImmutableStringReference("C")
-                                ));
-                                if (stats != null) stats.aiFeatureGatesNeutralized++;
-                                return true;
-                            }
-                        } else if ("Z".equals(returnType)) {
-                            if (next.getOpcode() == Opcode.MOVE_RESULT && next instanceof OneRegisterInstruction) {
-                                int reg = ((OneRegisterInstruction) next).getRegisterA();
-                                mutable.replaceInstruction(instructionIndex + 1, PrivacyBytecodeEngine.createConstInt(reg, 0));
-                                if (stats != null) stats.aiFeatureGatesNeutralized++;
-                                return true;
-                            }
-                        }
-                    }
-                }
-            }
-            return false;
-        }
-
-        // Case 2: instructionIndex is already the move-result / move-result-object instruction
-        if (op == Opcode.MOVE_RESULT_OBJECT && inst instanceof OneRegisterInstruction) {
-            if (instructionIndex > 0) {
-                Instruction prev = mutable.getInstructions().get(instructionIndex - 1);
-                if (PrivacyBytecodeEngine.isInvoke(prev.getOpcode()) && prev instanceof ReferenceInstruction) {
-                    Object ref = ((ReferenceInstruction) prev).getReference();
-                    if (ref instanceof MethodReference) {
-                        String ret = ((MethodReference) ref).getReturnType();
-                        if (!"Ljava/lang/String;".equals(ret)) {
-                            return false;
-                        }
-                    }
-                }
-            }
-            int reg = ((OneRegisterInstruction) inst).getRegisterA();
-            mutable.replaceInstruction(instructionIndex, new BuilderInstruction21c(
-                    Opcode.CONST_STRING,
-                    reg,
-                    new ImmutableStringReference("C")
-            ));
-            if (stats != null) stats.aiFeatureGatesNeutralized++;
-            return true;
-        } else if (op == Opcode.MOVE_RESULT && inst instanceof OneRegisterInstruction) {
-            if (instructionIndex > 0) {
-                Instruction prev = mutable.getInstructions().get(instructionIndex - 1);
-                if (PrivacyBytecodeEngine.isInvoke(prev.getOpcode()) && prev instanceof ReferenceInstruction) {
-                    Object ref = ((ReferenceInstruction) prev).getReference();
-                    if (ref instanceof MethodReference) {
-                        String ret = ((MethodReference) ref).getReturnType();
-                        if (!"Z".equals(ret)) {
-                            return false;
-                        }
-                    }
-                }
-            }
-            int reg = ((OneRegisterInstruction) inst).getRegisterA();
-            mutable.replaceInstruction(instructionIndex, PrivacyBytecodeEngine.createConstInt(reg, 0));
-            if (stats != null) stats.aiFeatureGatesNeutralized++;
-            return true;
-        }
-
-        return false;
-    }
-
     // --- Helper Utilities ---
-
-    public static boolean isMethodReferenced(DexReachabilityIndex reachabilityIndex, Method method) {
-        if (reachabilityIndex == null || method == null) return false;
-        return reachabilityIndex.isMethodInvoked(method)
-                || reachabilityIndex.isMethodInvoked(method.getDefiningClass(), method.getName(), method.getReturnType());
-    }
 
     public static int computeParameterRegisters(Method method) {
         if (method == null) return 0;
@@ -509,26 +351,4 @@ public final class AiBytecodeRules {
         return regs;
     }
 
-    public static String resolveKeyString(List<BuilderInstruction> instructions, int invokeIdx, int keyReg, Map<Integer, String> stringRegisters) {
-        if (stringRegisters != null && stringRegisters.containsKey(keyReg)) {
-            return stringRegisters.get(keyReg);
-        }
-        if (instructions == null) return null;
-        int start = Math.max(0, invokeIdx - 10);
-        for (int j = invokeIdx - 1; j >= start; j--) {
-            Instruction prev = instructions.get(j);
-            Opcode op = prev.getOpcode();
-            if (op == Opcode.CONST_STRING || op == Opcode.CONST_STRING_JUMBO) {
-                if (prev instanceof OneRegisterInstruction && prev instanceof ReferenceInstruction) {
-                    if (((OneRegisterInstruction) prev).getRegisterA() == keyReg) {
-                        Object ref = ((ReferenceInstruction) prev).getReference();
-                        if (ref instanceof StringReference) {
-                            return ((StringReference) ref).getString();
-                        }
-                    }
-                }
-            }
-        }
-        return null;
-    }
 }

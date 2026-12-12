@@ -1,21 +1,5 @@
 package io.github.abdurazaaqmohammed.feature.apk.privacy;
 
-import com.android.tools.smali.dexlib2.Opcode;
-import com.android.tools.smali.dexlib2.builder.BuilderInstruction;
-import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation;
-import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction21c;
-import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction31c;
-import com.android.tools.smali.dexlib2.iface.ClassDef;
-import com.android.tools.smali.dexlib2.iface.Method;
-import com.android.tools.smali.dexlib2.iface.MethodImplementation;
-import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction;
-import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction;
-import com.android.tools.smali.dexlib2.iface.reference.StringReference;
-import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef;
-import com.android.tools.smali.dexlib2.immutable.ImmutableMethod;
-import com.android.tools.smali.dexlib2.immutable.reference.ImmutableStringReference;
-
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -25,6 +9,8 @@ import java.util.regex.Pattern;
  * Neutralizes telemetry, tracking, analytics, and AI streaming endpoints by sinkholing
  * outbound URLs in DEX bytecode to local loopback (http://127.0.0.1/).
  * Outbound connections drop immediately without crashing or network timeouts.
+ * <p>Endpoint predicates only: PrivacyBytecodeEngine applies the const-string
+ * replacement inline (gated by its sinkhole options and counted in PrivacyStats).</p>
  */
 public final class DomainSinkholer {
 
@@ -155,141 +141,4 @@ public final class DomainSinkholer {
         return "127.0.0.1";
     }
 
-    /**
-     * Sinkholes all telemetry and AI endpoints in a method using default options and fresh stats.
-     */
-    public static PrivacyBytecodeEngine.MethodTransformationResult sinkholeMethod(Method method) {
-        return sinkholeMethod(method, new PrivacyStats(), PrivacyOptions.all());
-    }
-
-    /**
-     * Sinkholes telemetry and/or AI URLs in a method according to the provided options,
-     * recording mutation statistics into stats.
-     */
-    public static PrivacyBytecodeEngine.MethodTransformationResult sinkholeMethod(
-            Method method, PrivacyStats stats, PrivacyOptions options) {
-        PrivacyStats methodStats = new PrivacyStats();
-        if (options == null) options = PrivacyOptions.all();
-
-        MethodImplementation impl = method.getImplementation();
-        if (impl == null) {
-            return new PrivacyBytecodeEngine.MethodTransformationResult(false, methodStats, method);
-        }
-
-        MutableMethodImplementation mutable = new MutableMethodImplementation(impl);
-        List<BuilderInstruction> instructions = mutable.getInstructions();
-        boolean modified = false;
-
-        for (int i = 0; i < instructions.size(); i++) {
-            BuilderInstruction inst = instructions.get(i);
-            Opcode op = inst.getOpcode();
-
-            if (op == Opcode.CONST_STRING || op == Opcode.CONST_STRING_JUMBO) {
-                if (inst instanceof OneRegisterInstruction && inst instanceof ReferenceInstruction) {
-                    Object ref = ((ReferenceInstruction) inst).getReference();
-                    if (ref instanceof StringReference) {
-                        String str = ((StringReference) ref).getString();
-                        boolean shouldSinkhole = false;
-
-                        if (options.nullifyAiAssistants && isAiEndpoint(str)) {
-                            methodStats.aiEndpointsSinkholed++;
-                            shouldSinkhole = true;
-                        } else if (options.sinkholeTelemetryDomains && isTelemetryEndpoint(str)) {
-                            methodStats.telemetryDomainsSinkholed++;
-                            shouldSinkhole = true;
-                        }
-
-                        if (shouldSinkhole) {
-                            int reg = ((OneRegisterInstruction) inst).getRegisterA();
-                            String replacement = replacementFor(str);
-                            BuilderInstruction replacementInst = (op == Opcode.CONST_STRING_JUMBO)
-                                    ? new BuilderInstruction31c(Opcode.CONST_STRING_JUMBO, reg, new ImmutableStringReference(replacement))
-                                    : new BuilderInstruction21c(Opcode.CONST_STRING, reg, new ImmutableStringReference(replacement));
-                            mutable.replaceInstruction(i, replacementInst);
-                            modified = true;
-                        }
-                    }
-                }
-            }
-        }
-
-        if (stats != null) {
-            stats.merge(methodStats);
-        }
-
-        if (modified) {
-            Method transformed = new ImmutableMethod(
-                    method.getDefiningClass(),
-                    method.getName(),
-                    method.getParameters(),
-                    method.getReturnType(),
-                    method.getAccessFlags(),
-                    method.getAnnotations(),
-                    method.getHiddenApiRestrictions(),
-                    mutable
-            );
-            return new PrivacyBytecodeEngine.MethodTransformationResult(true, methodStats, transformed);
-        }
-
-        return new PrivacyBytecodeEngine.MethodTransformationResult(false, methodStats, method);
-    }
-
-    /**
-     * Sinkholes all telemetry and AI URLs across all methods in a class with default options.
-     */
-    public static ClassDef sinkholeClass(ClassDef classDef, PrivacyStats outStats) {
-        return sinkholeClass(classDef, outStats, PrivacyOptions.all());
-    }
-
-    /**
-     * Sinkholes telemetry and/or AI URLs across all methods in a class according to options.
-     */
-    public static ClassDef sinkholeClass(ClassDef classDef, PrivacyStats outStats, PrivacyOptions options) {
-        if (options == null) options = PrivacyOptions.all();
-        List<Method> directMethods = new ArrayList<>();
-        List<Method> virtualMethods = new ArrayList<>();
-        boolean classModified = false;
-
-        for (Method m : classDef.getDirectMethods()) {
-            PrivacyStats methodStats = new PrivacyStats();
-            PrivacyBytecodeEngine.MethodTransformationResult result = sinkholeMethod(m, methodStats, options);
-            if (result.modified) {
-                classModified = true;
-                if (outStats != null) outStats.merge(result.stats);
-                directMethods.add(result.method);
-            } else {
-                directMethods.add(m);
-            }
-        }
-
-        for (Method m : classDef.getVirtualMethods()) {
-            PrivacyStats methodStats = new PrivacyStats();
-            PrivacyBytecodeEngine.MethodTransformationResult result = sinkholeMethod(m, methodStats, options);
-            if (result.modified) {
-                classModified = true;
-                if (outStats != null) outStats.merge(result.stats);
-                virtualMethods.add(result.method);
-            } else {
-                virtualMethods.add(m);
-            }
-        }
-
-        if (classModified) {
-            if (outStats != null) outStats.classesModified++;
-            return new ImmutableClassDef(
-                    classDef.getType(),
-                    classDef.getAccessFlags(),
-                    classDef.getSuperclass(),
-                    classDef.getInterfaces(),
-                    classDef.getSourceFile(),
-                    classDef.getAnnotations(),
-                    classDef.getStaticFields(),
-                    classDef.getInstanceFields(),
-                    directMethods,
-                    virtualMethods
-            );
-        }
-
-        return classDef;
-    }
 }

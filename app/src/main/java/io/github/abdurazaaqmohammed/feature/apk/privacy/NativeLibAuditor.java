@@ -10,6 +10,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
+
 /**
  * Audits compiled native ELF (.so) binaries inside APK lib/ directories for
  * low-level surveillance, /proc snooping, and root detection strings using
@@ -83,7 +85,14 @@ public final class NativeLibAuditor {
                     threat.occurrences = entry.getValue();
                     report.addThreat(threat);
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                // Cancellation must propagate, never be swallowed as a per-lib audit miss.
+                if (e instanceof TransferCancelledException) {
+                    throw (TransferCancelledException) e;
+                }
+                if (TransferCancelledException.isCancellation(e)) {
+                    throw new TransferCancelledException("Operation cancelled");
+                }
             }
         }
     }
