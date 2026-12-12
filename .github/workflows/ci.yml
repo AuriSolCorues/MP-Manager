@@ -1,5 +1,6 @@
-# Manual unit-test verification workflow.
-# Incremental to android.yml, which stays the manual release pipeline.
+# Unit-test verification workflow: runs on pull requests touching code
+# paths (plus manual dispatch). Incremental to android.yml, which stays
+# the manual release pipeline.
 name: CI
 
 on:
@@ -12,6 +13,7 @@ on:
       - 'apkkit/**'
       - '*.gradle'
       - '*.gradle.kts'
+      - 'gradle.properties'
       - 'gradle/**'
       - '.github/workflows/ci.yml'
 
