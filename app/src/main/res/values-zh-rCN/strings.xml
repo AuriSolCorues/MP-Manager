@@ -1679,6 +1679,7 @@ Layout Inspector
     <string name="batch_disable">停用以下 %1$d 个应用吗？停用的应用将从启动器消失，并可能影响依赖它们的其他应用：</string>
     <string name="batch_done_x">完成：已处理 %1$d 个应用</string>
     <string name="batch_failed_x">失败（%1$d）：%2$s</string>
+    <string name="batch_done_failed_cancelled">完成：%1$d，失败：%2$d，已取消：%3$d</string>
     <string name="and_n_more">以及另外 %1$d 个</string>
     <string name="icon_not_found">在此 APK 中找不到启动器图标资源</string>
     <string name="subtitles">字幕</string>
