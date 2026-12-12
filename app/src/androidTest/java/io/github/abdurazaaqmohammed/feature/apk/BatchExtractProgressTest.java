@@ -32,8 +32,10 @@ import io.github.abdurazaaqmohammed.ui.main.AppRecyclerViewAdapter;
  * dismissed — the orphaned-spinner leak — while every item flashed its own
  * dialog through a show/dismiss race on the main thread. The rewritten branch
  * shows ONE determinate dialog up front (0/N), advances once per finished APK
- * while N workers extract in parallel, supports cancel, and is always
- * dismissed by the batch tail thread.
+ * while a bounded pool (at most 4 workers) extracts in parallel, supports
+ * cancel, and is always dismissed by the batch tail thread. This test drives
+ * the all-success path, whose reporting is unchanged; a cancelled batch now
+ * reports its cancelled count instead of claiming plain success.
  *
  * <p>The test drives {@link APKExtractorActivity#performAction} directly with
  * a real adapter selection (the multi-select UI only turns taps into

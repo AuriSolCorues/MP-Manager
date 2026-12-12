@@ -445,6 +445,7 @@
     <string name="batch_disable">Disable these %1$d apps? Disabled apps disappear from the launcher and may break other apps that depend on them:</string>
     <string name="batch_done_x">Done: %1$d apps processed</string>
     <string name="batch_failed_x">Failed (%1$d): %2$s</string>
+    <string name="batch_done_failed_cancelled">Done: %1$d, Failed: %2$d, Cancelled: %3$d</string>
     <string name="and_n_more">and %1$d more</string>
     <string name="clear_app_data">Clear App Data</string>
     <string name="rename_failed">Rename failed: %1$s</string>

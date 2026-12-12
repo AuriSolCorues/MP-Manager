@@ -1270,10 +1270,14 @@ public class APKExtractorActivity extends BaseActivity {
         switch (whichAction) {
             case 0: {
                 // One determinate dialog for the whole batch: the bar advances
-                // 1/N per finished APK while N workers extract in parallel on
-                // the shared IO pool. Cancel stops the queue and unwinds the
-                // running copies (doExtract checkpoints + copyFile listener);
-                // finished APKs are complete files and stay.
+                // 1/N per finished APK while a bounded pool extracts in
+                // parallel. Concurrency is capped at min(4, availableProcessors)
+                // workers (not one cached-pool thread per selected APK, which
+                // made a large selection spawn unbounded concurrent merges /
+                // copies); the pool is shut down by the tail thread below.
+                // Cancel stops the queue and unwinds the running copies
+                // (doExtract checkpoints + copyFile listener); finished APKs
+                // are complete files and stay.
                 final int total = itemsToProcess.size();
                 if (total == 0) break;
                 final AppRecyclerViewAdapter a = adapter;
@@ -1285,31 +1289,57 @@ public class APKExtractorActivity extends BaseActivity {
                 batch.setConfirmCancel(false);
                 batch.show();
                 FileUtils.TransferListener listener = batch.listener();
-                java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
+                final int workers = Math.min(4, Math.max(1, Runtime.getRuntime().availableProcessors()));
+                final java.util.concurrent.atomic.AtomicInteger workerSeq = new java.util.concurrent.atomic.AtomicInteger();
+                final ExecutorService batchPool = Executors.newFixedThreadPool(workers, r -> {
+                    Thread t = new Thread(r, "apk-extract-batch-" + workerSeq.incrementAndGet());
+                    t.setDaemon(true);
+                    return t;
+                });
+                // finished drives the bar (every settled item); succeeded /
+                // failures / cancelled drive the honest final report, so a
+                // cancelled run never reads as plain success.
+                java.util.concurrent.atomic.AtomicInteger finished = new java.util.concurrent.atomic.AtomicInteger();
+                java.util.concurrent.atomic.AtomicInteger succeeded = new java.util.concurrent.atomic.AtomicInteger();
                 java.util.concurrent.atomic.AtomicInteger failures = new java.util.concurrent.atomic.AtomicInteger();
+                java.util.concurrent.atomic.AtomicInteger cancelled = new java.util.concurrent.atomic.AtomicInteger();
                 java.util.concurrent.atomic.AtomicReference<Exception> firstError = new java.util.concurrent.atomic.AtomicReference<>();
                 java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(total);
                 for (int i = 0; i < total; i++) {
                     final AppInfo ai = a.filteredAppInfoList.get(itemsToProcess.get(i));
                     batch.setText(ai.name);
-                    AppExecutors.io().execute(() -> {
-                        File output = null;
+                    batchPool.execute(() -> {
+                        // Register the (unused) target path before any work so
+                        // a cancel/failure can delete this item's partial
+                        // output; the previous code only knew the output after
+                        // doExtract returned, so its cleanup never ran on a
+                        // throw. getUnusedFile guarantees target did not exist
+                        // at registration, so deleting it cannot remove a
+                        // pre-existing extraction.
+                        File target = null;
                         try {
-                            batch.control().checkpoint();
-                            File baseApk = new File(ai.filePath);
                             StringBuilder name = new StringBuilder(saveWithPkgName ? ai.packageName : ai.name)
                                     .append(' ').append('v').append(ai.versionName).append(".apk");
                             if (LegacyUtils.aboveSdk20 && ai.isSplit && !antisplit) name.append('s');
-                            output = doExtract(ai, antisplit,
-                                    new File(getAppFolder(this), name.toString()), listener);
+                            target = FileUtils.getUnusedFile(new File(getAppFolder(this), name.toString()));
+                            batch.control().checkpoint();
+                            doExtract(ai, antisplit, target, listener);
+                            succeeded.incrementAndGet();
                         } catch (io.github.abdurazaaqmohammed.util.io.TransferCancelledException e) {
-                            if (output != null) output.delete();
+                            cancelled.incrementAndGet();
+                            if (target != null) target.delete();
                         } catch (Exception e) {
-                            failures.incrementAndGet();
-                            firstError.compareAndSet(null, e);
+                            if (io.github.abdurazaaqmohammed.util.io.TransferCancelledException.isCancellation(e)) {
+                                cancelled.incrementAndGet();
+                            } else {
+                                failures.incrementAndGet();
+                                firstError.compareAndSet(null, e);
+                            }
+                            if (target != null) target.delete();
+                        } finally {
+                            batch.setProgress(finished.incrementAndGet(), total);
+                            latch.countDown();
                         }
-                        batch.setProgress(done.incrementAndGet(), total);
-                        latch.countDown();
                     });
                 }
                 final String batchPath = path;
@@ -1319,17 +1349,26 @@ public class APKExtractorActivity extends BaseActivity {
                         latch.await();
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
+                        batchPool.shutdownNow();
                         return;
                     }
+                    batchPool.shutdown();
                     AppExecutors.runOnUiIfAlive(APKExtractorActivity.this, () -> {
                         batch.dismiss();
                         int failed = failures.get();
-                        if (failed == 0) {
+                        int cancelledCount = cancelled.get();
+                        if (failed == 0 && cancelledCount == 0) {
                             if (batchSingle) showFinishedDialog(batchPath, null).run();
                             else Extensions.showMessage(this,
                                     getString(R.string.batch_done_x, total));
                         } else {
-                            new ErrorUtil(this).showError(firstError.get());
+                            if (failed > 0) new ErrorUtil(this).showError(firstError.get());
+                            // Report cancellations honestly alongside any
+                            // failure dialog: an all-cancelled batch must not
+                            // claim "Done: <total>".
+                            if (cancelledCount > 0) Extensions.showMessage(this,
+                                    getString(R.string.batch_done_failed_cancelled,
+                                            succeeded.get(), failed, cancelledCount));
                         }
                     });
                 }, "apk-extract-batch-tail").start();
