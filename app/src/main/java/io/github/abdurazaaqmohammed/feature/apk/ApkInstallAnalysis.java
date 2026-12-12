@@ -21,6 +21,7 @@ import java.security.MessageDigest;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -66,13 +67,14 @@ public final class ApkInstallAnalysis {
     public final String signerCertSha256;
     public final String installedSignerCertSha256;
     public final int candidateSignatureStatus;
+    public final SecurityScanReport securityScan;
 
     private ApkInstallAnalysis(boolean installed, String packageName, String versionName, long versionCode,
                               String installedVersionName, long installedVersionCode, int versionRelation,
                               int signerRelation, boolean sameBytes, String checksum, String installedChecksum,
                               String signerSubject, String installedSignerSubject,
                               String signerCertSha256, String installedSignerCertSha256,
-                              int candidateSignatureStatus) {
+                              int candidateSignatureStatus, SecurityScanReport securityScan) {
         this.installed = installed;
         this.packageName = packageName;
         this.versionName = versionName;
@@ -89,6 +91,7 @@ public final class ApkInstallAnalysis {
         this.signerCertSha256 = signerCertSha256;
         this.installedSignerCertSha256 = installedSignerCertSha256;
         this.candidateSignatureStatus = candidateSignatureStatus;
+        this.securityScan = securityScan;
     }
 
     public boolean isDifferentSigner() {
@@ -244,10 +247,15 @@ public final class ApkInstallAnalysis {
 
             int candidateSigStatus = archiveSig == null ? ApkSignatureInfo.STATUS_UNKNOWN : archiveSig.getStatus();
 
+            List<String> detectedProtections = collectProtections(effectiveApk);
+            int[] permRisk = permissionRiskCounts(context, effectiveApk);
+            SecurityScanReport unsignedScan = SecurityScanReport.build(candidateSigStatus,
+                    SIGNER_UNKNOWN, detectedProtections, permRisk[0], permRisk[1]);
+
             if (pkg == null) {
                 return new ApkInstallAnalysis(false, null, versionName, versionCode, null, 0,
                         VERSION_DIFFERENT, SIGNER_UNKNOWN, false, checksum, null, archiveSubject, null,
-                        archiveCert, null, candidateSigStatus);
+                        archiveCert, null, candidateSigStatus, unsignedScan);
             }
 
             PackageInfo installedInfo;
@@ -256,12 +264,12 @@ public final class ApkInstallAnalysis {
             } catch (Throwable e) {
                 return new ApkInstallAnalysis(false, pkg, versionName, versionCode, null, 0,
                         VERSION_DIFFERENT, SIGNER_UNKNOWN, false, checksum, null, archiveSubject, null,
-                        archiveCert, null, candidateSigStatus);
+                        archiveCert, null, candidateSigStatus, unsignedScan);
             }
             if (installedInfo == null) {
                 return new ApkInstallAnalysis(false, pkg, versionName, versionCode, null, 0,
                         VERSION_DIFFERENT, SIGNER_UNKNOWN, false, checksum, null, archiveSubject, null,
-                        archiveCert, null, candidateSigStatus);
+                        archiveCert, null, candidateSigStatus, unsignedScan);
             }
 
             long installedCode = ApkInfoUtil.getVersionCode(installedInfo);
@@ -300,9 +308,11 @@ public final class ApkInstallAnalysis {
 
             String installedSubject = subjectOf(installedSignerCert(installedInfo));
 
+            SecurityScanReport scan = SecurityScanReport.build(candidateSigStatus,
+                    signerRelation, detectedProtections, permRisk[0], permRisk[1]);
             return new ApkInstallAnalysis(true, pkg, versionName, versionCode, installedName, installedCode,
                     relation, signerRelation, sameBytes, checksum, installedChecksum, archiveSubject,
-                    installedSubject, archiveCert, installedCert, candidateSigStatus);
+                    installedSubject, archiveCert, installedCert, candidateSigStatus, scan);
         } finally {
             if (tempExtracted != null && tempExtracted.exists()) {
                 tempExtracted.delete();
@@ -313,6 +323,26 @@ public final class ApkInstallAnalysis {
     private static int signingFlags() {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
                 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+    }
+
+    private static List<String> collectProtections(File apk) {
+        try {
+            ApkProtectionDetector.Result r = ApkProtectionDetector.detect(apk);
+            return r == null ? Collections.emptyList() : r.protections;
+        } catch (Throwable ignored) {
+            return Collections.emptyList();
+        }
+    }
+
+    private static int[] permissionRiskCounts(Context context, File apk) {
+        try {
+            PackageInfo pi = context.getPackageManager().getPackageArchiveInfo(
+                    apk.getAbsolutePath(), PackageManager.GET_PERMISSIONS);
+            if (pi == null) return new int[]{0, 0, 0};
+            return ApkPermissionAnalyzer.countByRisk(ApkPermissionAnalyzer.analyze(context, pi));
+        } catch (Throwable ignored) {
+            return new int[]{0, 0, 0};
+        }
     }
 
     private static String installedSignerSha256(PackageInfo info) {

@@ -68,7 +68,7 @@ public final class InstallInfoDialog {
             case InstallerConfig.INFO_MODE_ALWAYS:
                 return true;
             case InstallerConfig.INFO_MODE_WHEN_SIGNATURE_DIFFERS:
-                return analysis.isDifferentSigner();
+                return analysis.isDifferentSigner() || isHighRiskScan(analysis);
             case InstallerConfig.INFO_MODE_NEVER:
             default:
                 return false;
@@ -187,6 +187,12 @@ public final class InstallInfoDialog {
         if (analysis.isDifferentSigner()) {
             root.addView(spacer(activity, 8));
             root.addView(buildWarningCard(activity, analysis), matchWrap());
+        }
+
+        if (analysis.securityScan != null
+                && analysis.securityScan.level == SecurityScanReport.Level.HIGH) {
+            root.addView(spacer(activity, 8));
+            root.addView(buildScanCard(activity, analysis.securityScan), matchWrap());
         }
 
         root.addView(spacer(activity, 8));
@@ -404,6 +410,38 @@ public final class InstallInfoDialog {
                             (analysis.installed ? "\nInstalled SHA-256: " + analysis.installedChecksum : "");
                     CopyUtil.copyToClipboard(activity, textToCopy);
                 }));
+    }
+
+    private static boolean isHighRiskScan(ApkInstallAnalysis analysis) {
+        return analysis.securityScan != null
+                && analysis.securityScan.level == SecurityScanReport.Level.HIGH;
+    }
+
+    private static View buildScanCard(Context activity, SecurityScanReport scan) {
+        LinearLayout content = new LinearLayout(activity);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(activity, 16), dp(activity, 8), dp(activity, 16), dp(activity, 8));
+
+        TextView title = new TextView(activity);
+        title.setText(R.string.install_security_scan);
+        title.setTextColor(errorColor(activity));
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextSize(13f);
+        AppFont.applyTo(title);
+        content.addView(title, matchWrap());
+
+        for (String warning : scan.warnings) {
+            TextView line = new TextView(activity);
+            line.setText("• " + warning);
+            line.setTextColor(errorColor(activity));
+            line.setTextSize(12f);
+            AppFont.applyTo(line);
+            content.addView(line, matchWrap());
+        }
+
+        MaterialCardView card = new MaterialCardView(activity);
+        card.addView(content);
+        return card;
     }
 
     private static View buildWarningCard(Context activity, ApkInstallAnalysis analysis) {
