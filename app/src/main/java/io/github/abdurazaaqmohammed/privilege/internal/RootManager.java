@@ -1912,7 +1912,10 @@ public class RootManager {
 
     private final LruCache<String, ListCacheEntry> listCache = new LruCache<>(160);
     private static final long LIST_CACHE_TTL = 30000L;
+    private static final long PACKAGE_ROOT_CACHE_TTL = 2L * 60 * 1000L; // 2 minutes for Android/data and Android/obb
     private static final long STATIC_DIR_CACHE_TTL = 15L * 60 * 1000L; // 15 minutes for static system dirs
+    private static final Pattern PACKAGE_ROOT_DIR = Pattern.compile(
+            "^/(?:storage/emulated/\\d+|sdcard|data/media/\\d+)/Android/(?:data|obb)/?$");
 
     private static boolean isStaticSystemDir(String dir) {
         if (dir == null) return false;
@@ -1921,11 +1924,17 @@ public class RootManager {
                 || dir.startsWith("/odm") || dir.startsWith("/system_ext");
     }
 
+    private static boolean isPackageRootDir(String dir) {
+        return dir != null && PACKAGE_ROOT_DIR.matcher(dir).matches();
+    }
+
     private synchronized File[] cachedList(String dirPath) {
         if (dirPath == null) return null;
         try {
             ListCacheEntry e = listCache.get(dirPath);
-            long ttl = isStaticSystemDir(dirPath) ? STATIC_DIR_CACHE_TTL : LIST_CACHE_TTL;
+            long ttl = isStaticSystemDir(dirPath)
+                    ? STATIC_DIR_CACHE_TTL
+                    : (isPackageRootDir(dirPath) ? PACKAGE_ROOT_CACHE_TTL : LIST_CACHE_TTL);
             if (e != null && e.files != null && System.currentTimeMillis() - e.at < ttl) {
                 return e.files.clone();
             }
@@ -1965,9 +1974,12 @@ public class RootManager {
     private File[] listRootFilesFresh(String dirPath) {
         if (dirPath == null || dirPath.isEmpty() || !isRootUsable()) return null;
         String actual = emulatedAlias(dirPath);
-        File[] nativeFiles = NativeRootManager.listDir(context, dirPath);
+        boolean remappedAlias = !actual.equals(dirPath);
+        File[] nativeFiles = NativeRootManager.listDir(context, actual);
         if (!isAppDataDir(actual)) {
-            if (nativeFiles != null) return nativeFiles;
+            if (nativeFiles != null) {
+                return remappedAlias ? remapParent(nativeFiles, dirPath) : nativeFiles;
+            }
             File[] primary = listRootFilesLsLong(actual);
             if (primary != null) return remapParent(primary, dirPath);
             // Only fall back when listing actually failed (null), never for valid empty folders.
@@ -1979,7 +1991,7 @@ public class RootManager {
         // The real directory listing is authoritative no matter how small it is.
         File[] primary = nativeFiles != null ? nativeFiles : listRootFilesLsLong(actual);
         if (primary != null && primary.length > 0) {
-            return nativeFiles != null ? primary : remapParent(primary, dirPath);
+            return (nativeFiles != null && !remappedAlias) ? primary : remapParent(primary, dirPath);
         }
         File[] explicit = listAppDataDirsExplicit(actual);
         File[] merged = unionRootFiles(primary, explicit);

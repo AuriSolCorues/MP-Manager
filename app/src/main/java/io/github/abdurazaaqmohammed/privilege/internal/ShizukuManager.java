@@ -141,6 +141,20 @@ public final class ShizukuManager {
         }
     }
 
+    public static void clearCachedState() {
+        cachedRunning = null;
+        cachedPermission = null;
+    }
+
+    public static boolean readyCachedOrCheck() {
+        Boolean running = cachedRunning;
+        Boolean perm = cachedPermission;
+        if (running != null && perm != null) {
+            return Boolean.TRUE.equals(running) && Boolean.TRUE.equals(perm);
+        }
+        return ready();
+    }
+
     public static void requestPermission(Activity activity,
                                          Shizuku.OnRequestPermissionResultListener listener) {
         try {
@@ -597,18 +611,22 @@ public final class ShizukuManager {
         return localSrc.length();
     }
 
-    private static Context appContextForNative() {
+    static Context appContextForNative() {
         return io.github.ratul.topactivity.App.getInstance();
     }
 
     public static long dirSize(Context context, String path) {
         try {
+            Context safeCtx = context != null ? context : appContextForNative();
+            if (safeCtx != null && ShizukuShell.isGranted()) {
+                long fast = NativeRootManager.dirSize(safeCtx, path, 3500L);
+                if (fast >= 0L) return fast;
+            }
             if (useShell(path)) {
-                if (ShizukuShell.isGranted() && context != null) {
-                    long fast = NativeRootManager.dirSize(context, path, 3500L);
-                    if (fast >= 0L) return fast;
-                }
-                ShizukuShell.Result r = ShizukuShell.exec("du -sk -- " + shellArg(path) + " 2>/dev/null", 60);
+                String cmd = "if command -v timeout >/dev/null 2>&1; then timeout 5 du -sk -- "
+                        + shellArg(path) + " 2>/dev/null; else du -sk -- "
+                        + shellArg(path) + " 2>/dev/null; fi";
+                ShizukuShell.Result r = ShizukuShell.exec(cmd, 60);
                 if (r == null || !r.success || r.stdout == null) return -1;
                 String[] parts = r.stdout.trim().split("\\s+");
                 return Long.parseLong(parts[0].trim()) * 1024L;

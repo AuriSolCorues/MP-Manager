@@ -71,6 +71,49 @@ public final class AccessManager {
         return Backend.NONE;
     }
 
+    /**
+     * Cached variant of {@link #active(Context)} for UI-thread checks so navigation
+     * never blocks on synchronous Binder or root IPC.
+     */
+    public static Backend activeCached(Context context) {
+        if (context == null) return Backend.NONE;
+        if (PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.ROOT)) {
+            RootManager rm = RootManager.getInstance(context);
+            if (rm.isRootMode() && rm.isRootAvailableCached()) return Backend.ROOT;
+        }
+        if (PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.DHIZUKU)
+                && io.github.abdurazaaqmohammed.privilege.backend.DhizukuBackend.get()
+                        .peekAuthorized(context) == Boolean.TRUE) {
+            return Backend.DHIZUKU;
+        }
+        if (PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.SHIZUKU)
+                && Build.VERSION.SDK_INT >= 23
+                && ShizukuManager.readyCachedOrCheck()) {
+            return Backend.SHIZUKU;
+        }
+        return Backend.NONE;
+    }
+
+    /** Cached counterpart of {@link #fileBackend(Context)} safe for UI-thread navigation checks. */
+    public static Backend fileBackendCached(Context context) {
+        if (context == null) return Backend.NONE;
+        if (rootOpsEnabled(context) && RootManager.getInstance(context).isRootAvailableCached()) {
+            return Backend.ROOT;
+        }
+        try {
+            if (PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.SHIZUKU)
+                    && RootManager.getInstance(context).isShizukuMode()) {
+                SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+                if (prefs.getBoolean("shizuku_file_ops", false)
+                        && ShizukuManager.readyCachedOrCheck()) {
+                    return Backend.SHIZUKU;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return Backend.NONE;
+    }
+
     public static boolean fileOpsOn(Context context) {
         if (context == null) return false;
         // Per-capability resolution, not the shell-routing champion: the
@@ -93,6 +136,11 @@ public final class AccessManager {
         if (canUseRoot(context)) return Backend.ROOT;
         if (canUseShizuku(context)) return Backend.SHIZUKU;
         return Backend.NONE;
+    }
+
+    /** Cached variant of {@link #fileOpsOn(Context)} safe for UI-thread adapter construction. */
+    public static boolean fileOpsOnCached(Context context) {
+        return fileBackendCached(context) != Backend.NONE;
     }
 
     public static boolean extractorOn(Context context) {
@@ -1035,7 +1083,12 @@ public final class AccessManager {
 
     public static void warmUp(Context context) {
         try {
-            if (active(context) == Backend.SHIZUKU) ShizukuManager.warmUp(context);
+            Backend backend = fileBackend(context);
+            if (backend == Backend.SHIZUKU) {
+                ShizukuManager.warmUp(context);
+            } else if (backend == Backend.ROOT) {
+                RootManager.getInstance(context).kickNsProbe();
+            }
         } catch (Exception ignored) {
         }
     }
