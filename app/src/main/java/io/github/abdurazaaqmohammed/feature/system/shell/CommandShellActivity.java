@@ -1248,20 +1248,26 @@ public class CommandShellActivity extends BaseActivity {
     }
 
     private void showModeDialog() {
+        boolean dhizukuEnabled = io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs.enabled(
+                this, io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs.Channel.DHIZUKU);
+        boolean dhizukuGranted = dhizukuEnabled && Boolean.TRUE.equals(PrivilegeManager.Dhizuku.peekGranted());
         String currentMode;
         if (Boolean.TRUE.equals(intentRunAsRoot)) {
             currentMode = "Root (su) [Run as root]";
         } else if (Boolean.FALSE.equals(intentRunAsRoot)) {
-            currentMode = (PrivilegeManager.Root.isShizukuMode(this) || ShizukuBackend.get().openShell().isAvailable())
-                    ? "Shizuku (rish) [Non-root]" : "Standard (sh) [Non-root]";
+            currentMode = dhizukuGranted ? "Dhizuku [Non-root]"
+                    : (PrivilegeManager.Root.isShizukuMode(this) && ShizukuBackend.get().openShell().isAvailable()
+                            ? "Shizuku (rish) [Non-root]" : "Standard (sh) [Non-root]");
         } else {
-            currentMode = PrivilegeManager.Root.isRootMode(this) ? "Root (su)" :
-                    (PrivilegeManager.Root.isShizukuMode(this) ? "Shizuku (rish)" : "Auto (Root if available, else Shizuku)");
+            currentMode = PrivilegeManager.Root.isRootMode(this) ? "Root (su)"
+                    : (dhizukuEnabled ? "Dhizuku"
+                            : (PrivilegeManager.Root.isShizukuMode(this) ? "Shizuku (rish)" : "Standard (sh)"));
         }
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.command_shell)
                 .setMessage(getString(R.string.shell_mode_status, currentMode) + "\n\n" +
                         "Root Available: " + PrivilegeManager.Root.isRootAvailable(this) + "\n" +
+                        "Dhizuku Granted: " + Boolean.TRUE.equals(PrivilegeManager.Dhizuku.peekGranted()) + "\n" +
                         "Shizuku Available: " + ShizukuBackend.get().openShell().isAvailable())
                 .setPositiveButton(android.R.string.ok, null)
                 .show();

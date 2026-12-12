@@ -15,9 +15,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
 
-import io.github.abdurazaaqmohammed.privilege.backend.FallbackBackend;
 import io.github.abdurazaaqmohammed.privilege.internal.Registry;
-import io.github.abdurazaaqmohammed.privilege.spi.Capability;
 import io.github.abdurazaaqmohammed.privilege.spi.PrivilegeBackend;
 import io.github.abdurazaaqmohammed.privilege.spi.ShellCap;
 

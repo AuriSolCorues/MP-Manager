@@ -1684,7 +1684,10 @@ public class SettingsController {
         shizukuSilentToggle.setChecked(settings.getBoolean("shizuku_silent_install", false));
         shizukuSilentToggle.setOnCheckedChangeListener((v, checked) -> {
             settings.edit().putBoolean("shizuku_silent_install", checked).apply();
-            if (checked) AppExecutors.io().execute(() -> PrivilegeManager.Shizuku.warmUp(activity));
+            if (checked) {
+                final Context appCtx = activity.getApplicationContext();
+                AppExecutors.io().execute(() -> PrivilegeManager.Shizuku.warmUp(appCtx));
+            }
         });
 
         rootFileOpsToggle.setChecked(settings.getBoolean("root_file_ops",
@@ -2042,13 +2045,6 @@ public class SettingsController {
             else if (picked.equals(labelNever)) InstallerConfig.setInstallInfoMode(activity, InstallerConfig.INFO_MODE_NEVER);
             else InstallerConfig.setInstallInfoMode(activity, InstallerConfig.INFO_MODE_WHEN_SIGNATURE_DIFFERS);
         });
-    }
-
-    private String shizukuStatus(boolean supported, boolean running, boolean granted) {
-        if (!supported) return activity.getString(R.string.shizuku_unsupported);
-        if (granted) return activity.getString(R.string.shizuku_ready);
-        if (running) return activity.getString(R.string.shizuku_running_no_perm);
-        return activity.getString(R.string.shizuku_not_running);
     }
 
     private void requestShizukuPerm(Runnable onResult) {
