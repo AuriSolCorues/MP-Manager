@@ -93,13 +93,12 @@ public class RootPermissionHelper {
 
     public static boolean isShizukuShellReady(Context context) {
         try {
-            RootManager rm = RootManager.getInstance(context);
-            boolean fileOps = false;
+            boolean shizukuEnabled = false;
             try {
-                fileOps = PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.SHIZUKU);
+                shizukuEnabled = PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.SHIZUKU);
             } catch (Exception ignored) {
             }
-            return (fileOps || !isRootShellReady(context)) && ShizukuManager.ready();
+            return shizukuEnabled && ShizukuManager.ready();
         } catch (Exception e) {
             return false;
         }

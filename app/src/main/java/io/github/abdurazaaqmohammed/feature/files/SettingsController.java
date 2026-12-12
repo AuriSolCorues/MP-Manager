@@ -25,8 +25,6 @@ import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
-import android.os.Handler;
-import android.os.Looper;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -124,7 +122,6 @@ public class SettingsController {
     private final AppCompatActivity activity;
     private final MainActivity host;
     private final ExternalSettingLauncher externalSettingLauncher;
-    private final Handler handler = new Handler(Looper.getMainLooper());
     /** Listener feedback guard while channel switches are restored programmatically. */
     private final boolean[] suppressChannelListeners = {false};
     private Runnable refreshBottomBarsUi;
@@ -1678,7 +1675,10 @@ public class SettingsController {
         shizukuSilentToggle.setChecked(settings.getBoolean("shizuku_silent_install", false));
         shizukuSilentToggle.setOnCheckedChangeListener((v, checked) -> {
             settings.edit().putBoolean("shizuku_silent_install", checked).apply();
-            if (checked) AppExecutors.io().execute(() -> PrivilegeManager.Shizuku.warmUp(activity));
+            if (checked) {
+                final Context appCtx = activity.getApplicationContext();
+                AppExecutors.io().execute(() -> PrivilegeManager.Shizuku.warmUp(appCtx));
+            }
         });
 
         rootFileOpsToggle.setChecked(settings.getBoolean("root_file_ops",
@@ -1824,6 +1824,7 @@ public class SettingsController {
             PrivilegeManager.Shizuku.probePermission();
             AppExecutors.runOnUiIfAlive(activity, applyChannelUi::run);
         });
+        applyChannelUi.run();
         probeChannels.run();
 
         rootChannelToggle.setOnCheckedChangeListener((btn, checked) -> {
@@ -1838,10 +1839,15 @@ public class SettingsController {
                 // channel pref: on failure the switch springs back OFF and
                 // locks closed (see revertRoot below). Render alone never
                 // reverts a pre-existing preference.
-                Extensions.showMessage(activity, "Checking root…");
+                Extensions.showMessage(activity, R.string.channel_checking);
+                final Context appCtx = activity.getApplicationContext();
                 AppExecutors.io().execute(() -> {
-                    boolean ok = PrivilegeManager.Root.isRootAvailable(activity);
+                    boolean ok = PrivilegeManager.Root.isRootAvailable(appCtx);
                     AppExecutors.runOnUiIfAlive(activity, () -> {
+                        if (!PrivilegeChannelPrefs.enabled(activity, PrivilegeChannelPrefs.Channel.ROOT)) {
+                            applyChannelUi.run();
+                            return;
+                        }
                         if (ok && !settings.contains("root_file_ops")) {
                             settings.edit().putBoolean("root_file_ops", true).apply();
                             rootFileOpsToggle.setChecked(true);
@@ -1867,9 +1873,15 @@ public class SettingsController {
             PrivilegeManager.invalidateRouting();
             applyChannelUi.run();
             if (checked) {
+                final Context appCtx = activity.getApplicationContext();
                 AppExecutors.io().execute(() -> {
-                    boolean avail = PrivilegeManager.Dhizuku.isAvailable(activity);
+                    boolean avail = PrivilegeManager.Dhizuku.isAvailable(appCtx);
+                    boolean granted = avail && PrivilegeManager.Dhizuku.isPermissionGranted(appCtx);
                     AppExecutors.runOnUiIfAlive(activity, () -> {
+                        if (!PrivilegeChannelPrefs.enabled(activity, PrivilegeChannelPrefs.Channel.DHIZUKU)) {
+                            applyChannelUi.run();
+                            return;
+                        }
                         applyChannelUi.run();
                         if (!avail) {
                             // Dhizuku app absent: full rollback — spring
@@ -1878,7 +1890,7 @@ public class SettingsController {
                             revertDhizuku[0].run();
                             Extensions.showMessage(activity, R.string.dhizuku_not_installed);
                             applyChannelUi.run();
-                        } else if (!PrivilegeManager.Dhizuku.isPermissionGranted(activity)) {
+                        } else if (!granted) {
                             requestDhizukuPerm(applyChannelUi::run);
                         }
                     });
@@ -1899,6 +1911,10 @@ public class SettingsController {
                     boolean granted = running && PrivilegeManager.Shizuku.hasPermission();
                     if (granted) PrivilegeManager.Shizuku.warmUp(appCtx);
                     AppExecutors.runOnUiIfAlive(activity, () -> {
+                        if (!PrivilegeChannelPrefs.enabled(activity, PrivilegeChannelPrefs.Channel.SHIZUKU)) {
+                            applyChannelUi.run();
+                            return;
+                        }
                         if (!running) {
                             // Shizuku not running: full rollback — spring
                             // back OFF, lock closed, pref off.
@@ -2026,19 +2042,14 @@ public class SettingsController {
         });
     }
 
-    private String shizukuStatus(boolean supported, boolean running, boolean granted) {
-        if (!supported) return activity.getString(R.string.shizuku_unsupported);
-        if (granted) return activity.getString(R.string.shizuku_ready);
-        if (running) return activity.getString(R.string.shizuku_running_no_perm);
-        return activity.getString(R.string.shizuku_not_running);
-    }
-
     private void requestShizukuPerm(Runnable onResult) {
+        if (!AppExecutors.isActivityAlive(activity)) return;
+        final Context appCtx = activity.getApplicationContext();
         final Shizuku.OnRequestPermissionResultListener[] holder =
                 new Shizuku.OnRequestPermissionResultListener[1];
         holder[0] = (code, result) -> {
             PrivilegeManager.Shizuku.removePermissionListener(holder[0]);
-            handler.post(() -> {
+            AppExecutors.runOnUiIfAlive(activity, () -> {
                 if (result == PackageManager.PERMISSION_GRANTED) {
                     // Refresh the tri-state peeks, then drop any shell
                     // session cached before the grant so the pre-grant
@@ -2047,9 +2058,9 @@ public class SettingsController {
                     AppExecutors.io().execute(() -> {
                         PrivilegeManager.Shizuku.probeRunning();
                         PrivilegeManager.Shizuku.probePermission();
-                        PrivilegeManager.Shizuku.warmUp(activity);
+                        PrivilegeManager.Shizuku.warmUp(appCtx);
                         PrivilegeManager.invalidateRouting();
-                        handler.post(onResult);
+                        AppExecutors.runOnUiIfAlive(activity, onResult);
                     });
                 } else {
                     Extensions.showMessage(activity, R.string.shizuku_running_no_perm);
@@ -2061,8 +2072,10 @@ public class SettingsController {
     }
 
     private void requestDhizukuPerm(Runnable onResult) {
+        if (!AppExecutors.isActivityAlive(activity)) return;
+        final Context appCtx = activity.getApplicationContext();
         PrivilegeManager.Dhizuku.requestPermission(grantResult ->
-                handler.post(() -> {
+                AppExecutors.runOnUiIfAlive(activity, () -> {
                     if (grantResult != PackageManager.PERMISSION_GRANTED) {
                         Extensions.showMessage(activity, R.string.dhizuku_denied);
                         onResult.run();
@@ -2072,10 +2085,10 @@ public class SettingsController {
                         // legacy fallback cannot survive it. (Grant
                         // buttons funnel through here as well.)
                         AppExecutors.io().execute(() -> {
-                            PrivilegeManager.Dhizuku.probeAvailable(activity);
-                            PrivilegeManager.Dhizuku.probePermissionGranted(activity);
+                            PrivilegeManager.Dhizuku.probeAvailable(appCtx);
+                            PrivilegeManager.Dhizuku.probePermissionGranted(appCtx);
                             PrivilegeManager.invalidateRouting();
-                            handler.post(onResult);
+                            AppExecutors.runOnUiIfAlive(activity, onResult);
                         });
                     }
                 }));

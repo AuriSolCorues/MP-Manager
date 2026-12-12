@@ -1035,7 +1035,6 @@ androidx/
     <string name="shizuku_open">เปิด Shizuku</string>
     <string name="shizuku_ready">เชื่อมต่อ Shizuku แล้ว</string>
     <string name="shizuku_running_no_perm">Shizuku ทำงานอยู่ แต่ขาดสิทธิ์</string>
-    <string name="shizuku_unsupported">Shizuku ต้องใช้ Android 6+</string>
     <string name="shorts">Short</string>
     <string name="show_bookmarks_sidebar">แสดงบุ๊กมาร์กในแถบด้านข้าง</string>
     <string name="show_last_updated">แสดงวันที่อัปเดตล่าสุด</string>

@@ -845,12 +845,13 @@ public class CommandShellActivity extends BaseActivity {
     }
 
     private int executeShizukuCommand(String cmd) throws Exception {
-        Process proc = PrivilegeManager.shizuku().startProcess("export MP_SHELL_INTERACTIVE=1; " + cmd);
+        ShellSession session = PrivilegeManager.shizukuExplicit();
+        Process proc = session.startProcess("export MP_SHELL_INTERACTIVE=1; " + cmd);
         if (proc != null) {
             return runStreamingProcess(proc, "Shizuku");
         }
         if (!runState.shouldRun(activeRunId)) return TerminalRunState.CANCELLED;
-        ShellSession.Result result = PrivilegeManager.shizuku().exec(cmd, 300);
+        ShellSession.Result result = session.exec(cmd, 300);
         if (result != null) {
             if (!TextUtils.isEmpty(result.stdout)) {
                 appendOutputChunk(result.stdout);
@@ -1246,21 +1247,29 @@ public class CommandShellActivity extends BaseActivity {
     }
 
     private void showModeDialog() {
+        boolean dhizukuEnabled = io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs.enabled(
+                this, io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs.Channel.DHIZUKU);
+        boolean dhizukuGranted = dhizukuEnabled
+                && Boolean.TRUE.equals(PrivilegeManager.Dhizuku.peekGranted());
         String currentMode;
         if (Boolean.TRUE.equals(intentRunAsRoot)) {
             currentMode = "Root (su) [Run as root]";
         } else if (Boolean.FALSE.equals(intentRunAsRoot)) {
-            currentMode = (PrivilegeManager.Root.isShizukuMode(this) || PrivilegeManager.shizuku().isAvailable())
-                    ? "Shizuku (rish) [Non-root]" : "Standard (sh) [Non-root]";
+            currentMode = dhizukuGranted ? "Dhizuku [Non-root]"
+                    : (PrivilegeManager.Root.isShizukuMode(this)
+                            && Boolean.TRUE.equals(PrivilegeManager.Shizuku.peekRunningCached())
+                            ? "Shizuku (rish) [Non-root]" : "Standard (sh) [Non-root]");
         } else {
             currentMode = PrivilegeManager.Root.isRootMode(this) ? "Root (su)" :
-                    (PrivilegeManager.Root.isShizukuMode(this) ? "Shizuku (rish)" : "Auto (Root if available, else Shizuku)");
+                    (dhizukuGranted ? "Dhizuku"
+                            : (PrivilegeManager.Root.isShizukuMode(this) ? "Shizuku (rish)" : "Standard (sh)"));
         }
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.command_shell)
                 .setMessage(getString(R.string.shell_mode_status, currentMode) + "\n\n" +
-                        "Root Available: " + PrivilegeManager.Root.isRootAvailable(this) + "\n" +
-                        "Shizuku Available: " + PrivilegeManager.shizuku().isAvailable())
+                        "Root Available: " + PrivilegeManager.Root.peekRootAvailable(this) + "\n" +
+                        "Dhizuku Granted: " + PrivilegeManager.Dhizuku.peekGranted() + "\n" +
+                        "Shizuku Available: " + PrivilegeManager.Shizuku.peekRunningCached())
                 .setPositiveButton(android.R.string.ok, null)
                 .show();
     }

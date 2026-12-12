@@ -818,7 +818,6 @@
     <string name="shizuku_not_running">Shizuku không chạy</string>
     <string name="shizuku_running_no_perm">Shizuku đang chạy, thiếu quyền</string>
     <string name="shizuku_ready">Shizuku đã kết nối</string>
-    <string name="shizuku_unsupported">Shizuku cần Android 6+</string>
     <string name="grant_shizuku">Cấp quyền Shizuku</string>
     <string name="shizuku_file_operations">Thao tác tệp qua Shizuku (Android/data, obb, media)</string>
     <string name="storage_provider_label">MP Manager</string>

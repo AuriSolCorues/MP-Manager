@@ -846,7 +846,6 @@ Layout Inspector
     <string name="shizuku_not_running">Shizuku çalışmıyor</string>
     <string name="shizuku_running_no_perm">Shizuku çalışıyor, izin eksik</string>
     <string name="shizuku_ready">Shizuku bağlandı</string>
-    <string name="shizuku_unsupported">Shizuku için Android 6+ gerekir</string>
     <string name="grant_shizuku">Shizuku izni ver</string>
     <string name="shizuku_file_operations">Shizuku dosya işlemleri (Android/data, obb, media)</string>
     <string name="storage_provider_label">MP Manager</string>

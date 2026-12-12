@@ -825,7 +825,6 @@
 <string name="shizuku_not_running">Shizuku 실행 중 아님</string>
 <string name="shizuku_running_no_perm">Shizuku 실행 중, 권한 없음</string>
 <string name="shizuku_ready">Shizuku 연결됨</string>
-<string name="shizuku_unsupported">Shizuku는 Android 6 이상이 필요합니다</string>
 <string name="grant_shizuku">Shizuku 권한 부여</string>
 <string name="grant_dhizuku">Dhizuku 권한 부여</string>
 <string name="dhizuku_pending">Dhizuku 권한 미승인</string>
