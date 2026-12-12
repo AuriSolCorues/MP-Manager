@@ -672,9 +672,8 @@ public class FileOperationsHelper {
                     done += opFiles;
                     advanceActiveProgress(done, totalFiles);
                 } catch (Exception e) {
-                    // A cancelled batch must not fall through to the plain
-                    // copy path below: the user asked to stop.
-                    if (TransferCancelledException.isCancellation(e)) throw e;
+                    // A cancelled or aborted native batch must not fall through to the plain path.
+                    if (TransferCancelledException.isCancellation(e) || e instanceof NativeCopyException) throw e;
                 } finally {
                     if (poller != null) poller.stop();
                 }
@@ -764,7 +763,7 @@ public class FileOperationsHelper {
                     FileUtils.copyFile(f, dest, listener);
                     PrivilegeManager.Files.preserveTime(context, f.getAbsolutePath(), dest.getAbsolutePath());
                 }
-                if (copySize(f) != copySize(dest)) {
+                if (!dest.exists() || copySize(f) != copySize(dest)) {
                     throw new IOException("Move failed, copy mismatch: " + f.getName());
                 }
                 deleteRecursive(f);
