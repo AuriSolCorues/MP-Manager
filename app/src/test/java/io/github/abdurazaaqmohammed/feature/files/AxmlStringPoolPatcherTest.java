@@ -90,6 +90,60 @@ public class AxmlStringPoolPatcherTest {
                 AxmlBulkReplaceEngine.Mode.TEXT, "hello", "x", false, false));
     }
 
+    @Test
+    public void duplicateOffsetsShareOneEntryAndUntouchedBytesSurvive() {
+        // Indices 0 and 1 point at the same inline "hello" entry.
+        byte[] doc = documentWithDuplicateOffsets();
+
+        // Untouched duplicates keep their exact inline bytes when another
+        // entry forces a pool rebuild.
+        AxmlStringPoolPatcher.Result untouched = AxmlStringPoolPatcher.replace(doc,
+                AxmlBulkReplaceEngine.Mode.TEXT, "other", "changed!", false, true);
+        assertNotNull(untouched);
+        assertEquals(1, untouched.replacements());
+        org.junit.Assert.assertArrayEquals(rawEntry(doc, 0), rawEntry(untouched.bytes(), 0));
+        org.junit.Assert.assertArrayEquals(rawEntry(doc, 1), rawEntry(untouched.bytes(), 1));
+        assertEquals(readInt(untouched.bytes(), 8 + 28), readInt(untouched.bytes(), 8 + 28 + 4));
+        String[] kept = readPool(untouched.bytes());
+        assertEquals("hello", kept[0]);
+        assertEquals("hello", kept[1]);
+        assertEquals("changed!", kept[2]);
+
+        // A replaced duplicate applies to both indices (one shared entry).
+        AxmlStringPoolPatcher.Result replaced = AxmlStringPoolPatcher.replace(doc,
+                AxmlBulkReplaceEngine.Mode.TEXT, "hello", "bye", false, true);
+        assertNotNull(replaced);
+        assertEquals(1, replaced.replacements());
+        String[] strings = readPool(replaced.bytes());
+        assertEquals("bye", strings[0]);
+        assertEquals("bye", strings[1]);
+        assertEquals("other", strings[2]);
+    }
+
+    @Test
+    public void utf16LongStringUsesTwoUnitLength() {
+        String longText = repeat('x', 0x8000);
+        byte[] doc = document(true, longText, "small");
+
+        // Decoding the two-unit length keeps the untouched long entry intact.
+        AxmlStringPoolPatcher.Result untouched = AxmlStringPoolPatcher.replace(doc,
+                AxmlBulkReplaceEngine.Mode.TEXT, "small", "tiny!", false, true);
+        assertNotNull(untouched);
+        String[] kept = readPool(untouched.bytes());
+        assertEquals(longText, kept[0]);
+        assertEquals("tiny!", kept[1]);
+
+        // Encoding a replacement at/above 0x8000 also uses two units.
+        String longer = repeat('y', 0x8001);
+        AxmlStringPoolPatcher.Result replaced = AxmlStringPoolPatcher.replace(doc,
+                AxmlBulkReplaceEngine.Mode.STRING, longText, longer, false, true);
+        assertNotNull(replaced);
+        assertEquals(1, replaced.replacements());
+        String[] strings = readPool(replaced.bytes());
+        assertEquals(longer, strings[0]);
+        assertEquals("small", strings[1]);
+    }
+
     // ------------------------------------------------------------ fixtures
 
     private static byte[] document(boolean utf16, String... strings) {
@@ -100,6 +154,70 @@ public class AxmlStringPoolPatcherTest {
         writeInt(body, 8 + pool.length);
         body.write(pool, 0, pool.length);
         return body.toByteArray();
+    }
+
+    private static byte[] documentWithDuplicateOffsets() {
+        // Inline entries are "hello" then "other"; the offset table is
+        // [helloOffset, helloOffset, otherOffset] (3 strings, 2 entries).
+        String[] inline = {"hello", "other"};
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        int[] inlineOffsets = new int[inline.length];
+        for (int i = 0; i < inline.length; i++) {
+            inlineOffsets[i] = data.size();
+            byte[] bytes = inline[i].getBytes(StandardCharsets.UTF_8);
+            writeLength(data, inline[i].length());
+            writeLength(data, bytes.length);
+            data.write(bytes, 0, bytes.length);
+            data.write(0);
+        }
+        int[] offsets = {inlineOffsets[0], inlineOffsets[0], inlineOffsets[1]};
+        int header = 28;
+        int stringsStart = header + offsets.length * 4;
+        int total = stringsStart + data.size();
+        ByteArrayOutputStream pool = new ByteArrayOutputStream();
+        writeShort(pool, 0x0001);
+        writeShort(pool, header);
+        writeInt(pool, total);
+        writeInt(pool, offsets.length);
+        writeInt(pool, 0);
+        writeInt(pool, 0x100);
+        writeInt(pool, stringsStart);
+        writeInt(pool, 0);
+        for (int offset : offsets) writeInt(pool, offset);
+        byte[] payload = data.toByteArray();
+        pool.write(payload, 0, payload.length);
+
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        byte[] poolBytes = pool.toByteArray();
+        writeShort(body, 0x0003);
+        writeShort(body, 8);
+        writeInt(body, 8 + poolBytes.length);
+        body.write(poolBytes, 0, poolBytes.length);
+        return body.toByteArray();
+    }
+
+    /** Raw inline bytes of pool index {@code index}, up to the next distinct offset. */
+    private static byte[] rawEntry(byte[] doc, int index) {
+        int pool = 8;
+        int header = readShort(doc, pool + 2);
+        int count = readInt(doc, pool + 8);
+        int poolSize = readInt(doc, pool + 4);
+        int stringsStart = readInt(doc, pool + 20);
+        int offset = readInt(doc, pool + header + index * 4);
+        int end = poolSize - stringsStart;
+        for (int i = 0; i < count; i++) {
+            int candidate = readInt(doc, pool + header + i * 4);
+            if (candidate > offset && candidate < end) end = candidate;
+        }
+        byte[] out = new byte[end - offset];
+        System.arraycopy(doc, pool + stringsStart + offset, out, 0, out.length);
+        return out;
+    }
+
+    private static String repeat(char c, int count) {
+        char[] chars = new char[count];
+        java.util.Arrays.fill(chars, c);
+        return new String(chars);
     }
 
     private static byte[] documentWithColorAttribute(int color) {
@@ -141,7 +259,7 @@ public class AxmlStringPoolPatcherTest {
             offsets[i] = data.size();
             if (utf16) {
                 byte[] bytes = strings[i].getBytes(StandardCharsets.UTF_16LE);
-                writeShort(data, strings[i].length());
+                writeLength16(data, strings[i].length());
                 data.write(bytes, 0, bytes.length);
                 writeShort(data, 0);
             } else {
@@ -191,8 +309,17 @@ public class AxmlStringPoolPatcherTest {
                 }
                 out[i] = new String(doc, pos, byteLen, StandardCharsets.UTF_8);
             } else {
-                int len = readShort(doc, at);
-                out[i] = new String(doc, at + 2, len * 2, StandardCharsets.UTF_16LE);
+                int first = readShort(doc, at);
+                int len;
+                int pos;
+                if ((first & 0x8000) != 0) {
+                    len = ((first & 0x7fff) << 16) | readShort(doc, at + 2);
+                    pos = at + 4;
+                } else {
+                    len = first;
+                    pos = at + 2;
+                }
+                out[i] = new String(doc, pos, len * 2, StandardCharsets.UTF_16LE);
             }
         }
         return out;
@@ -201,6 +328,13 @@ public class AxmlStringPoolPatcherTest {
     private static void writeShort(ByteArrayOutputStream out, int value) {
         out.write(value & 0xff);
         out.write((value >> 8) & 0xff);
+    }
+
+    private static void writeLength16(ByteArrayOutputStream out, int value) {
+        if (value >= 0x8000) {
+            writeShort(out, 0x8000 | (value >> 16));
+        }
+        writeShort(out, value & 0xffff);
     }
 
     private static void writeLength(ByteArrayOutputStream out, int value) {
