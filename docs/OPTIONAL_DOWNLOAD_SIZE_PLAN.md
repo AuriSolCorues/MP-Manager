@@ -19,6 +19,19 @@ read-only (DatabaseRuntimeLibs/CodecPackManager pattern), prompt with
 the ≈MB Download/Cancel dialog, and always keep the existing
 no-library fallback path.
 
+**Status 2026-12-12: C2 and C3 implemented.** Assets published to
+`native-tools-v1`: `native-re-<abi>.zip` ×4 (stripped capstone per ABI;
+ghidra + SLEIGH specs on arm64/x86_64) and `framework-apks.zip`
+(android_23–36). Code: `NativeReLibraries`/`NativeReFiles` (prompt at
+`NativeReActivity` entry; Java-decoder/pseudocode fallbacks preserved)
+and `FrameworkExtractor` download-if-missing (prompt at decompile time;
+startup extraction removed; bundled `res/raw/android_*.apk` and
+`assets/ghidra` deleted). Verified on API 31 emulator: both device
+tests download, hash-verify, and load/decode successfully; lite debug
+APK 53.1 → 47.1 MiB across Rive+C2+C3 exclusions. C5/C6 remain
+documented below, unimplemented (C5's 0.565 MiB does not justify a
+prompt; C6 needs the DexClassLoader refactor).
+
 ## C2 — Native RE pack: Capstone + Ghidra + SLEIGH specs (~5.17 MiB)
 
 - `libmp_capstone_jni.so` ×4: 2.200 comp / 15.985 unc (CMake-built,
