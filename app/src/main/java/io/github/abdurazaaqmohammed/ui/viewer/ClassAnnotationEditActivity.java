@@ -12,6 +12,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.color.MaterialColors;
@@ -23,8 +24,10 @@ import java.util.List;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.jasm.ClassAnnotationEditor;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 /**
@@ -40,6 +43,8 @@ public class ClassAnnotationEditActivity extends BaseActivity {
     private LinearLayout list;
     private File file;
     private boolean saving;
+    @Nullable
+    private AlertDialog activeDialog;
 
     public static Intent intent(Context context, File file, @Nullable String label) {
         Intent intent = new Intent(context, ClassAnnotationEditActivity.class);
@@ -68,6 +73,13 @@ public class ClassAnnotationEditActivity extends BaseActivity {
         }
         file = new File(path);
         reload();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (activeDialog != null && activeDialog.isShowing()) activeDialog.dismiss();
+        activeDialog = null;
+        super.onDestroy();
     }
 
     private void reload() {
@@ -161,7 +173,9 @@ public class ClassAnnotationEditActivity extends BaseActivity {
 
     private void showEditor(ClassAnnotationEditor.Entry entry) {
         if (saving) return;
-        EditText input = new EditText(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dialogContext = builder.getContext();
+        EditText input = new EditText(dialogContext);
         input.setSingleLine(true);
         input.setTypeface(Typeface.MONOSPACE);
         input.setText(ClassAnnotationEditor.valueText(entry.value));
@@ -169,14 +183,14 @@ public class ClassAnnotationEditActivity extends BaseActivity {
         int horizontal = dp(20);
         input.setPadding(horizontal, dp(8), horizontal, dp(8));
         AppFont.applyTo(input);
-        new MaterialAlertDialogBuilder(this)
+        if (activeDialog != null && activeDialog.isShowing()) activeDialog.dismiss();
+        activeDialog = DialogUtil.showHorizontal(builder
                 .setTitle(entry.elementName + " : " + kindName(entry.value))
                 .setMessage(R.string.jasm_annotations_note)
                 .setView(input)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, (dialog, which) ->
-                        saveValue(entry, input.getText().toString()))
-                .show();
+                        saveValue(entry, input.getText().toString())));
     }
 
     private void saveValue(ClassAnnotationEditor.Entry entry, String text) {
