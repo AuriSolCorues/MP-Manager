@@ -160,6 +160,14 @@ android {
         // The vendored libc++_shared.so below stays bundled: the downloaded
         // librive-android.so needs it preloaded before it can load.
         jniLibs.excludes.add("**/librive-android.so")
+        // The Capstone bridge and the Ghidra decompiler core are likewise
+        // runtime-downloaded (see NativeReLibraries): only their Java facades
+        // stay in the APK, and the pinned per-ABI native-re-<abi>.zip archives
+        // are downloaded on first use in the native RE hub (after consent) and
+        // verified against embedded SHA-256 digests. The CMake build below
+        // stays: it produces the downloadable artifacts.
+        jniLibs.excludes.add("**/libmp_capstone_jni.so")
+        jniLibs.excludes.add("**/libmp_ghidra.so")
         // The Rive runtime is a C++ library that needs its C++ runtime next
         // to it. A deterministic copy (the one from the pinned RocksDB
         // 11.14.0 AAR, recorded in DatabaseRuntimeLibs' runtime pins) is
