@@ -3568,7 +3568,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="jasm_saved">Method saved. Structural backup kept as .bak.</string>
     <string name="jasm_save_failed">Method not saved</string>
     <string name="jasm_editor_title">Jasm method editor</string>
-    <string name="jasm_access_title">Edit access flags</string>
+    <string name="jasm_access_title">Class access flags</string>
     <string name="jasm_access_section_class">Class</string>
     <string name="jasm_access_section_fields">Fields (%1$d)</string>
     <string name="jasm_access_section_methods">Methods (%1$d)</string>
@@ -3595,7 +3595,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="jasm_annotations_note">Scalar values only. Use quotes for String, type(descriptor) for class literals, \'x\' or \'\\uxxxx\' for char. Arrays, enums and nested annotations stay read-only.</string>
     <string name="jasm_annotations_saved">Annotation saved. Structural backup kept as .bak.</string>
     <string name="jasm_annotations_save_failed">Annotation not saved: %1$s</string>
-    <string name="rive_viewer_title">Rive animation</string>
+    <string name="rive_viewer_title">Rive animation viewer</string>
     <string name="rive_play">Play</string>
     <string name="rive_pause">Pause</string>
     <string name="rive_restart">Restart</string>
@@ -3620,8 +3620,6 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="hardening_working">Hardening the APK…</string>
     <string name="hardening_no_changes">Nothing to change with the selected rules</string>
     
-    <string name="hardening_done_strings">Wrote %1$s (%2$d strings encrypted)</string>
-    <string name="hardening_done_mixed">Wrote %1$s (%2$d strings encrypted, %3$d manifest changes)</string>
     <string name="hardening_done_parts">Wrote %1$s (%2$s)</string>
     <string name="hardening_count_strings">%1$d strings encrypted</string>
     <string name="hardening_count_branches">%1$d methods padded</string>
