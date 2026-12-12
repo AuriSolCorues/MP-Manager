@@ -74,6 +74,7 @@ import java.util.concurrent.TimeUnit;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.privilege.backend.DhizukuBackend;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.text.ShellQuote;
@@ -757,17 +758,38 @@ public class CommandShellActivity extends BaseActivity {
                 // Fail closed if the audited directory is unavailable in this backend.
                 final String execCmd = ShellExecutionCommand.inDirectory(plan.commandToRun, executionCwd);
 
-                boolean rootAvailable = PrivilegeManager.Root.isRootAvailable(this);
+                // Priority resolution (ROOT > DHIZUKU > SHIZUKU > standard),
+                // consistent with AppOpsEngine: each channel serves only
+                // when enabled AND currently available, and an enabled-but-
+                // unavailable channel falls through to the next priority
+                // instead of being negated away by every other channel's
+                // state. Probes run only for channels that can still win
+                // (root su is probed when its channel is on, or when this
+                // shell was explicitly opened run-as-root). An explicit
+                // run-as-root intent keeps its fail-closed behavior below;
+                // an explicit non-root intent skips only root.
                 boolean rootMode = PrivilegeManager.Root.isRootMode(this);
-                boolean shizukuAvailable = PrivilegeManager.shizuku().isAvailable();
+                boolean rootAvailable = (rootMode || Boolean.TRUE.equals(intentRunAsRoot))
+                        && PrivilegeManager.Root.isRootAvailable(this);
                 boolean shizukuMode = PrivilegeManager.Root.isShizukuMode(this);
-                boolean dhizukuActive = !rootMode && !rootAvailable && !shizukuMode && !shizukuAvailable
-                        && io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs.enabled(
-                                this, io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs.Channel.DHIZUKU)
-                        && PrivilegeManager.Dhizuku.isPermissionGranted(this);
-                boolean useRoot = intentRunAsRoot != null
-                        ? intentRunAsRoot
-                        : (rootMode || rootAvailable);
+                boolean useRoot;
+                boolean useDhizuku = false;
+                boolean useShizuku = false;
+                if (Boolean.TRUE.equals(intentRunAsRoot)) {
+                    useRoot = true;
+                } else if (intentRunAsRoot == null && rootMode && rootAvailable) {
+                    useRoot = true;
+                } else if (io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs.enabled(
+                        this, io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs.Channel.DHIZUKU)
+                        && PrivilegeManager.Dhizuku.isPermissionGranted(this)) {
+                    useRoot = false;
+                    useDhizuku = true;
+                } else if (shizukuMode && PrivilegeManager.Shizuku.ready()) {
+                    useRoot = false;
+                    useShizuku = true;
+                } else {
+                    useRoot = false;
+                }
                 if (!runState.shouldRun(runId)) return;
                 if (useRoot) {
                     if (!rootAvailable && !rootMode) {
@@ -775,14 +797,14 @@ public class CommandShellActivity extends BaseActivity {
                         return;
                     }
                     processExitCode = executeRootProcess(execCmd);
-                } else if (dhizukuActive) {
+                } else if (useDhizuku) {
                     // Dhizuku session: exec-only (no interactive process
                     // pipes over the device-owner binder), so run through
                     // the Dhizuku-backed shell session with a non-streaming
                     // execute; long-running interactive programs are not
                     // supported in this channel.
                     processExitCode = executeDhizukuCommand(execCmd);
-                } else if (shizukuMode || shizukuAvailable) {
+                } else if (useShizuku) {
                     processExitCode = executeShizukuCommand(execCmd);
                 } else {
                     processExitCode = executeStandardProcess(execCmd);
@@ -851,7 +873,10 @@ public class CommandShellActivity extends BaseActivity {
      * one non-streaming exec. stdin interaction is unavailable here.
      */
     private int executeDhizukuCommand(String cmd) throws Exception {
-        ShellSession dhizuku = PrivilegeManager.shell();
+        // Directly from the Dhizuku backend: PrivilegeManager.shell() may
+        // legitimately resolve to a different channel's session, and
+        // relabelling that session as Dhizuku would misreport the channel.
+        ShellSession dhizuku = DhizukuBackend.get().openShell();
         ShellSession.Result result = dhizuku.exec(cmd, 300);
         if (result == null) {
             appendOutputLine("[Dhizuku returned null result]");
