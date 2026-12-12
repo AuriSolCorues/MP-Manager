@@ -18,11 +18,13 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.SystemClock;
 import android.text.InputType;
 import android.text.format.Formatter;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -83,9 +85,11 @@ import io.github.abdurazaaqmohammed.feature.webpreview.model.ProjectStructureRep
 import io.github.abdurazaaqmohammed.feature.webpreview.model.WebProject;
 import io.github.abdurazaaqmohammed.feature.webpreview.model.WebProjectType;
 import io.github.abdurazaaqmohammed.plugins.themes.ThemePacks;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.common.theme.BuiltInThemes;
 import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.editor.EditorLongPressHints;
 
 /** Behavioral coverage for shared Web Preview dialogs, using the ErrorUtil dialog harness. */
 @SdkSuppress(minSdkVersion = 29)
@@ -100,9 +104,9 @@ public class WebPreviewDialogsInstrumentedTest {
     // API 31 toast windows can be absent from WindowInspector; retain accessibility feedback.
     private final ConcurrentLinkedQueue<String> toastTexts = new ConcurrentLinkedQueue<>();
     private Context context;
-    private StorageManagerActivity host;
-    private SharedPreferences prefs, packPrefs;
-    private Map<String, ?> defaultsBefore, packsBefore;
+    private BaseActivity host;
+    private SharedPreferences prefs, packPrefs, hintPrefs;
+    private Map<String, ?> defaultsBefore, packsBefore, hintsBefore;
     private File fixtureDirectory, fontFile, libraryFile;
     private byte[] libraryBefore;
     private boolean libraryBackedUp, customFont;
@@ -152,6 +156,7 @@ public class WebPreviewDialogsInstrumentedTest {
                 this::finishHost,
                 () -> restorePreferences(prefs, defaultsBefore),
                 () -> restorePreferences(packPrefs, packsBefore),
+                () -> restorePreferences(hintPrefs, hintsBefore),
                 () -> {
                     if (defaultsBefore == null) return;
                     instrumentation.runOnMainSync(() -> {
@@ -251,6 +256,141 @@ public class WebPreviewDialogsInstrumentedTest {
                 finishHost();
             }
         }
+    }
+
+    @Test public void studioDialogsPreserveBehaviorAcrossThemesAndFonts() throws Exception {
+        hintPrefs = context.getSharedPreferences(EditorLongPressHints.PREFS_NAME, Context.MODE_PRIVATE);
+        hintsBefore = new HashMap<>(hintPrefs.getAll());
+        assertTrue("Studio hint suppressed", hintPrefs.edit()
+                .putBoolean(EditorLongPressHints.prefKey("web_preview_studio"), true).commit());
+        for (String id : new String[]{BuiltInThemes.LIGHT_ID, BuiltInThemes.DARK_ID, BuiltInThemes.BLACK_ID}) {
+            for (boolean useFont : new boolean[]{false, true}) {
+                configureAppearance(id, useFont);
+                seedLibrary();
+                byte[] librarySnapshot = Files.readAllBytes(libraryFile.toPath());
+                host = (WebPreviewStudioActivity) instrumentation.startActivitySync(new Intent(context,
+                        WebPreviewStudioActivity.class).addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                await("Studio did not become foreground", () -> !host.isDestroyed() && host.hasWindowFocus());
+                checkStudioImportDialogs();
+                assertArrayEquals("Canceled imports leave the library unchanged", librarySnapshot,
+                        Files.readAllBytes(libraryFile.toPath()));
+                checkStudioRecentAndProjectMenu();
+                assertArrayEquals("Canceled project rename leaves the library unchanged", librarySnapshot,
+                        Files.readAllBytes(libraryFile.toPath()));
+                finishHost();
+            }
+        }
+    }
+
+    private void checkStudioImportDialogs() throws Exception {
+        Runnable addProject = () -> assertTrue("Studio Add handled",
+                host.findViewById(R.id.btn_add_web_project).performClick());
+        View canceled = showDialog(context.getString(R.string.wp_choose_import_method), addProject);
+        instrumentation.runOnMainSync(() -> {
+            ListView list = only(canceled, ListView.class);
+            int[][] labels = {{R.string.wp_import_html_file, R.string.wp_import_html_file_desc},
+                    {R.string.wp_import_folder, R.string.wp_import_folder_desc},
+                    {R.string.wp_import_archive, R.string.wp_import_archive_desc}};
+            assertEquals("Three import choices", labels.length, list.getCount());
+            for (int i = 0; i < labels.length; i++) {
+                TextView text = rowAt(list, i).findViewById(android.R.id.text1);
+                assertEquals("Import label and description in order", host.getString(labels[i][0])
+                        + "\n" + host.getString(labels[i][1]), text.getText().toString());
+                assertFont(text, "studio/import/" + i);
+            }
+        });
+        clickButton(canceled, android.R.id.button2);
+
+        View imports = showDialog(context.getString(R.string.wp_choose_import_method), addProject);
+        View folders = showDialog(context.getString(R.string.wp_import_folder), () -> {
+            ListView list = only(imports, ListView.class);
+            assertTrue("Folder import option handled", list.performItemClick(rowAt(list, 1), 1,
+                    list.getAdapter().getItemId(1)));
+        });
+        awaitDismissed(imports);
+        instrumentation.runOnMainSync(() -> {
+            ListView list = only(folders, ListView.class);
+            int[] labels = {R.string.wp_import_folder_saf, R.string.wp_import_folder_local};
+            assertEquals("Two folder sources", labels.length, list.getCount());
+            for (int i = 0; i < labels.length; i++) {
+                TextView text = rowAt(list, i).findViewById(android.R.id.text1);
+                assertEquals("Folder source in order", host.getString(labels[i]), text.getText().toString());
+                assertFont(text, "studio/folder/" + i);
+            }
+        });
+        clickButton(folders, android.R.id.button2);
+    }
+
+    private void checkStudioRecentAndProjectMenu() throws Exception {
+        RecyclerView recent = host.findViewById(R.id.recent_projects_list);
+        await("Recent card did not bind", () -> recent.findViewHolderForAdapterPosition(0) != null);
+        instrumentation.runOnMainSync(() -> {
+            assertEquals("Recent cards exclude unpreviewed projects", 2, recent.getAdapter().getItemCount());
+            TextView label = only(recent.findViewHolderForAdapterPosition(0).itemView, TextView.class);
+            assertEquals("Most recent project card label", beta.displayName + " · " + beta.safeEntryPath(),
+                    label.getText().toString());
+            assertFont(label, "studio/recent/card");
+        });
+
+        RecyclerView library = host.findViewById(R.id.wp_library_list);
+        await("Library row did not bind", () -> library.findViewHolderForAdapterPosition(0) != null);
+        AtomicReference<View> more = new AtomicReference<>();
+        instrumentation.runOnMainSync(() -> {
+            View row = library.findViewHolderForAdapterPosition(0).itemView;
+            TextView name = row.findViewById(R.id.wp_item_title);
+            assertEquals("Fixture project row", unpreviewed.displayName, name.getText().toString());
+            View anchor = row.findViewById(R.id.wp_item_more);
+            more.set(anchor);
+            anchor.requestRectangleOnScreen(new Rect(0, 0, anchor.getWidth(), anchor.getHeight()), true);
+        });
+        await("Project More button did not become visible", () -> {
+            Rect visible = new Rect();
+            return more.get().getGlobalVisibleRect(visible) && visible.height() == more.get().getHeight();
+        });
+        instrumentation.runOnMainSync(() -> assertTrue("Project More handled", more.get().performClick()));
+        AtomicReference<ListView> popup = new AtomicReference<>();
+        await("Project action popup did not appear", () -> {
+            for (View root : WindowInspector.getGlobalWindowViews()) {
+                if (root == host.getWindow().peekDecorView() || !root.isShown()) continue;
+                for (ListView list : all(root, ListView.class)) {
+                    if (list.isLaidOut() && list.getAdapter() != null && list.getCount() == 9
+                            && list.getAdapter().getItem(0) instanceof MenuItem) {
+                        popup.set(list);
+                        return true;
+                    }
+                }
+            }
+            return false;
+        });
+        instrumentation.runOnMainSync(() -> {
+            int[] labels = {R.string.wp_action_open_project_preview, R.string.tool_web_live_reload_title,
+                    R.string.tool_web_responsive_title, R.string.tool_web_console_title,
+                    R.string.wp_action_change_entry, R.string.wp_action_inspect_structure,
+                    R.string.wp_action_rescan, R.string.wp_action_rename, R.string.wp_action_remove};
+            ListView list = popup.get();
+            for (int i = 0; i < labels.length; i++) {
+                MenuItem item = (MenuItem) list.getAdapter().getItem(i);
+                assertEquals("Project action label in order", host.getString(labels[i]), item.getTitle().toString());
+                assertEquals("Stable project action ID", i + 1, item.getItemId());
+            }
+            list.setSelection(7);
+        });
+        await("Rename menu row did not lay out", () -> {
+            View row = popup.get().getChildAt(7 - popup.get().getFirstVisiblePosition());
+            return row != null && row.isLaidOut() && !row.isLayoutRequested();
+        });
+        View rename = showDialog(context.getString(R.string.wp_action_rename), () -> {
+            ListView list = popup.get();
+            TextView label = rowAt(list, 7).findViewById(androidx.appcompat.R.id.title);
+            assertEquals("Rendered Rename action", host.getString(R.string.wp_action_rename), label.getText().toString());
+            assertTrue("Rename menu action handled", list.performItemClick(rowAt(list, 7), 7,
+                    list.getAdapter().getItemId(7)));
+        });
+        awaitDismissed(popup.get());
+        instrumentation.runOnMainSync(() -> assertEquals("Rename targets the clicked project",
+                unpreviewed.displayName, only(rename, EditText.class).getText().toString()));
+        clickButton(rename, android.R.id.button2);
     }
 
     private View attachExplorerRoot() {
@@ -712,7 +852,7 @@ public class WebPreviewDialogsInstrumentedTest {
     }
 
     private void finishHost() throws InterruptedException {
-        StorageManagerActivity closing = host;
+        BaseActivity closing = host;
         if (closing == null) return;
         if (!closing.isDestroyed()) {
             instrumentation.runOnMainSync(() -> {
