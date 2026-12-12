@@ -1,6 +1,6 @@
 # UI / Theme Consistency Plan — MP Manager
 
-Updated: 2026-12-11. **Status: incremental adoption in progress; shared gallery gate accepted.**
+Updated: 2026-12-12. **Status: incremental adoption in progress; shared gallery gate accepted.**
 
 This is the active implementation plan. The detailed audit, historical inventories,
 commands, device results and scope limits through §8.188 are preserved in
@@ -58,7 +58,7 @@ screen-wide theme, accessibility or restoration acceptance.
 | C — file/APK dialogs | Split/merge, command profiles, entry/bookmark/search/property/FTP dialogs; signing/archive managers, Open With, hardening, nine-patch and log-injection dialogs; Jiagu dump/unpack dialogs; InstallInfo comparison sheet; AppDetails dialog; SignatureInfo dialog (current slice) | Runtime review of compile-only migrations; natural-sort preview/execution, clone/signing appearance, Open With customizer/small-width and drawer gestures; Jiagu unpack message dialogs on a crafted protected APK |
 | D — tools/databases | DatabaseOpen and SQLite/H2/Realm/key-value dialog/field migrations; Realm/H2/key-value app-font chrome; SQLite schema font/targets; SQLite viewer font/search/targets; SQLite query font/action targets; SetEdit dialogs and Logcat Settings dialog; StorageManager delete dialogs and page/cache chrome; PartitionDumper dialogs; Logcat page chrome; SetEdit page chrome; StorageManager auto-clear progress dialog; PartitionDumper dump/flash flows; PartitionDumper dump-confirmation picker flow; KV viewer page/dialog chrome and restoration; H2 viewer page/dialog chrome and restoration; Realm viewer page/dialog chrome and restoration; SQLite viewer page/dialog chrome and restoration; PartitionDumper flash image-picker flow (current slice) | — |
 | E — editor/dex | Rename/search/build/switcher controls, class viewer, paged-editor dialogs and save safety; flowchart export; DexTools dialogs (current slice) | Remaining TranslationMode/editor chrome; status-strip jump/EOL/charset, Smali actions, AXML/hex comparison tokens and selection/scroll restoration |
-| F — web/native/remaining | Existing shared foundations available; boot/payload inspect dialogs; FlutterTools dialogs; Frida module dialogs; Frida gadget dialog/patcher dialogs (current slice) | WebPreviewUiHelper/Studio/ProjectFileExplorer; native inspector toolbar, fields/actions, localization, saved path/tab/search and dialog rendering |
+| F — web/native/remaining | Existing shared foundations available; boot/payload inspect dialogs; FlutterTools dialogs; Frida module dialogs; Frida gadget dialog/patcher dialogs; WebPreviewUiHelper and ProjectFileExplorer dialogs (current slice) | Web Preview Studio, explorer row/search chrome and broader dialog layout/restoration acceptance; native inspector toolbar, fields/actions, localization, saved path/tab/search and dialog rendering |
 
 Recent database evidence is in historical §§8.152–8.188. The signing branch matrix
 and validation gate are in §§8.108–8.148; paged-editor save/session fixes are in
@@ -178,26 +178,31 @@ selection/drafts and save/discard behavior. Do not claim unexecuted matrix cover
 
 ## 5. Latest checkpoint
 
-Current slice: ErrorUtil shared dialogs. Earlier SignatureInfo, AppDetails,
+Current slice: WebPreviewUiHelper and ProjectFileExplorer dialogs. Earlier ErrorUtil, SignatureInfo, AppDetails,
 InstallInfo, Frida gadget/module, FlutterTools, BootInspect/Payload, DexTools,
 Jiagu, PartitionDumper flash-picker, SQLite/Realm/H2/KV viewer, SetEdit/Logcat
 page and StorageManager checkpoints are preserved in Git history, as is the
 SetEdit/Logcat-dialog checkpoint in commit `540ec5a4`.
 
-- Build: `.\gradlew.bat :app:assembleLiteDebug :app:assembleLiteDebugAndroidTest -PeditorRegressionBuild --console=plain` — exit 0, **BUILD SUCCESSFUL in 6s** (169 actionable tasks; 8 executed).
-- API 31 (`medium_phone_2(AVD) - 12`): `.\gradlew.bat :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.util.misc.ErrorUtilDialogsInstrumentedTest" --console=plain` — exit 0, **1 test passed, 0 failures, 0 skipped** (build successful in 52s). Report: `app/build/reports/androidTests/connected/debug/flavors/lite/io.github.abdurazaaqmohammed.util.misc.ErrorUtilDialogsInstrumentedTest.html`.
+- Build: `.\gradlew.bat :app:assembleLiteDebug :app:assembleLiteDebugAndroidTest -PeditorRegressionBuild --console=plain` — exit 0, **BUILD SUCCESSFUL in 29s** (169 actionable tasks; 15 executed). The focused device task also compiles/packages the new test class.
+- API 31 (`medium_phone_2(AVD) - 12`): `.\gradlew.bat :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.webpreview.ui.WebPreviewDialogsInstrumentedTest" --console=plain` — exit 0, **1 test passed, 0 failures, 0 skipped**, BUILD SUCCESSFUL in 55s (170 actionable tasks; 13 executed). Report: `app/build/reports/androidTests/connected/debug/flavors/lite/io.github.abdurazaaqmohammed.feature.webpreview.ui.WebPreviewDialogsInstrumentedTest.html`.
 - Verified app/test APK IDs are `io.github.abdurazaaqmohammed.MPManager.editorregression` and `io.github.abdurazaaqmohammed.MPManager.editorregression.test`. `git diff --check` passed.
 
-Coverage verifies both ErrorUtil variants across light/dark/black themes with
-default and bundled app fonts: the String-message dialog (exact body, Copy
-log evidenced by its toast since this emulator returns null clipboard reads)
-and the Throwable dialog (exception-string title, stack-trace message with
-version line, black surface under the black theme), each with shared dialog
-font chrome and 48dp actions. Both sites now use `BaseDialog` with
-`DialogUtil.showHorizontal` instead of the DialogUtil instance builder, so
-every existing ErrorUtil caller inherits the consistent chrome. Accents/theme
-packs/system theme, large-font, narrow/landscape, IME, RTL and real TalkBack
-acceptance remain outside this slice.
+All six helper dialogs and both explorer dialogs now use `BaseDialog` with `DialogUtil.showHorizontal`.
+Custom content uses the builder context; rename uses an outlined `MpFields`
+input with the existing prefill, cursor, trimming and dismissal behavior.
+Dialog chrome, recent-project rows (including active bold emphasis) and the
+selectable structure report use the app font. Focused device coverage checks
+all six dialogs across light/dark/black themes with default and bundled fonts:
+entry selection commits only on OK, project/recent selection and active bold,
+rename prefill/cursor and persisted trimmed save versus blank/Cancel, selectable
+report and conditional preview callback, external-navigation Cancel, black
+surface tokens and 48dp actions. The harness restores library bytes and preferences.
+Explorer verification: `.\gradlew.bat :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.webpreview.ui.WebPreviewDialogsInstrumentedTest#explorerDialogsPreserveBehaviorAcrossThemesAndFonts" --console=plain` — exit 0, **1 passed, 0 failures, 0 skipped**, BUILD SUCCESSFUL in 1m 34s (170 tasks; 19 executed). This run rebuilt both APKs and verified light/dark/black with default/bundled fonts, outlined URI input, normalized callback, invalid/Cancel dismissal, read-only suppression/feedback, rendered image-row asset details and Copy/OK actions. Copy feedback uses accessibility events because API 31 system toasts are outside app windows; clipboard contents are not verified. New File
+retains URI input, normalization, validation and callback/dismissal behavior;
+asset information retains Copy relative path, its clipboard label and toast.
+Accents/theme packs/system theme, large-font,
+narrow/landscape, IME, recreation, RTL and real TalkBack acceptance remain open.
 
 Keep this section to the latest implementation/verification result. Preserve older
 details in Git history instead of growing another running log.
