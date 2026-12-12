@@ -75,7 +75,7 @@ public final class AccessManager {
 
     /** True when the app uid can fully use the path without an elevated backend. */
     static boolean isDirectlyAccessible(File f) {
-        return f.exists() && f.canRead() && f.canWrite();
+        return f != null && f.exists() && f.canRead() && f.canWrite();
     }
 
     public static boolean needsElevated(Context context, String absPath) {
