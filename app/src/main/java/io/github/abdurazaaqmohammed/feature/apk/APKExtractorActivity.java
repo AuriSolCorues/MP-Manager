@@ -41,6 +41,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.content.FileProvider;
 import androidx.core.view.WindowCompat;
 import androidx.preference.PreferenceManager;
@@ -93,6 +94,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -1296,6 +1298,11 @@ public class APKExtractorActivity extends BaseActivity {
                     t.setDaemon(true);
                     return t;
                 });
+                final Set<String> reservedOutputs = new HashSet<>();
+                final List<File> toAutoSign = Collections.synchronizedList(new ArrayList<>());
+                final boolean autoSignEnabled = signApk
+                        && PreferenceManager.getDefaultSharedPreferences(this).getBoolean("autosign", true);
+                final java.util.concurrent.atomic.AtomicReference<File> singleOutputRef = new java.util.concurrent.atomic.AtomicReference<>();
                 // finished drives the bar (every settled item); succeeded /
                 // failures / cancelled drive the honest final report, so a
                 // cancelled run never reads as plain success.
@@ -1305,25 +1312,27 @@ public class APKExtractorActivity extends BaseActivity {
                 java.util.concurrent.atomic.AtomicInteger cancelled = new java.util.concurrent.atomic.AtomicInteger();
                 java.util.concurrent.atomic.AtomicReference<Exception> firstError = new java.util.concurrent.atomic.AtomicReference<>();
                 java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(total);
+                final String batchPath = path;
+                final boolean batchSingle = singleItem;
                 for (int i = 0; i < total; i++) {
                     final AppInfo ai = a.filteredAppInfoList.get(itemsToProcess.get(i));
-                    batch.setText(ai.name);
                     batchPool.execute(() -> {
-                        // Register the (unused) target path before any work so
-                        // a cancel/failure can delete this item's partial
-                        // output; the previous code only knew the output after
-                        // doExtract returned, so its cleanup never ran on a
-                        // throw. getUnusedFile guarantees target did not exist
-                        // at registration, so deleting it cannot remove a
-                        // pre-existing extraction.
+                        // Reserve the unique target path atomically before any
+                        // work so parallel workers cannot collide and a
+                        // cancel/failure deletes only this item's own partial
+                        // output.
                         File target = null;
                         try {
-                            StringBuilder name = new StringBuilder(saveWithPkgName ? ai.packageName : ai.name)
-                                    .append(' ').append('v').append(ai.versionName).append(".apk");
-                            if (LegacyUtils.aboveSdk20 && ai.isSplit && !antisplit) name.append('s');
-                            target = FileUtils.getUnusedFile(new File(getAppFolder(this), name.toString()));
                             batch.control().checkpoint();
-                            doExtract(ai, antisplit, target, listener, batch);
+                            batch.setText(ai.name);
+                            target = reserveUnusedFile(
+                                    new File(appFolder, buildExtractFileName(ai, antisplit)),
+                                    reservedOutputs);
+                            File extracted = doExtract(ai, antisplit, target, listener, batch, true);
+                            if (batchSingle) singleOutputRef.set(extracted);
+                            if (autoSignEnabled && LegacyUtils.aboveSdk20 && ai.isSplit && antisplit) {
+                                toAutoSign.add(extracted);
+                            }
                             succeeded.incrementAndGet();
                         } catch (io.github.abdurazaaqmohammed.util.io.TransferCancelledException e) {
                             cancelled.incrementAndGet();
@@ -1342,8 +1351,6 @@ public class APKExtractorActivity extends BaseActivity {
                         }
                     });
                 }
-                final String batchPath = path;
-                final boolean batchSingle = singleItem;
                 new Thread(() -> {
                     try {
                         latch.await();
@@ -1357,10 +1364,13 @@ public class APKExtractorActivity extends BaseActivity {
                         batch.dismiss();
                         int failed = failures.get();
                         int cancelledCount = cancelled.get();
+                        File singleOutput = singleOutputRef.get();
                         if (failed == 0 && cancelledCount == 0) {
-                            if (batchSingle) showFinishedDialog(batchPath, null).run();
-                            else Extensions.showMessage(this,
-                                    getString(R.string.batch_done_x, total));
+                            if (toAutoSign.isEmpty()) {
+                                showBatchExtractDone(total, batchSingle, batchPath, singleOutput);
+                            } else {
+                                finishBatchAutoSign(toAutoSign, total, batchSingle, batchPath, singleOutput);
+                            }
                         } else {
                             if (failed > 0) new ErrorUtil(this).showError(firstError.get());
                             // Report cancellations honestly alongside any
@@ -1666,16 +1676,84 @@ public class APKExtractorActivity extends BaseActivity {
      * path) are deleted before the exception is rethrown, so a truncated
      * APK never survives looking finished.
      */
+    private String buildExtractFileName(AppInfo ai, boolean antisplit) {
+        String rawBase = saveWithPkgName ? ai.packageName : ai.name;
+        String safeBase = rawBase == null ? "app" : rawBase.replace('/', '_').replace('\\', '_');
+        StringBuilder fileName = new StringBuilder(safeBase)
+                .append(' ').append('v').append(ai.versionName).append(".apk");
+        if (LegacyUtils.aboveSdk20 && ai.isSplit && !antisplit) fileName.append('s');
+        return fileName.toString();
+    }
+
+    private static File reserveUnusedFile(File desired, @Nullable Set<String> reserved) {
+        if (reserved == null) return FileUtils.getUnusedFile(desired);
+        synchronized (reserved) {
+            File candidate = FileUtils.getUnusedFile(desired);
+            String desiredName = desired.getName();
+            int dot = desiredName.lastIndexOf('.');
+            String stem = (dot > 0 ? desiredName.substring(0, dot) : desiredName)
+                    .replaceFirst("_\\d+$", "");
+            String ext = dot > 0 ? desiredName.substring(dot) : "";
+            int n = 1;
+            while (candidate.exists() || !reserved.add(candidate.getAbsolutePath())) {
+                candidate = new File(desired.getParentFile(), stem + "_" + (n++) + ext);
+            }
+            return candidate;
+        }
+    }
+
+    private void finishBatchAutoSign(List<File> toAutoSign, int total, boolean batchSingle,
+                                     String batchPath, File singleOutput) {
+        List<File> targets = new ArrayList<>(toAutoSign);
+        SignWrapper.requireAuth(this, sw -> {
+            ProgressManager signPm = new ProgressManager(this, true);
+            signPm.setTotal(targets.size());
+            signPm.setProgress(0, targets.size());
+            signPm.setText(getString(R.string.signing, targets.get(0).getName()));
+            signPm.show();
+            AppExecutors.io().execute(() -> {
+                Exception signErr = null;
+                try {
+                    for (int idx = 0; idx < targets.size(); idx++) {
+                        File target = targets.get(idx);
+                        signPm.setText(getString(R.string.signing, target.getName()));
+                        sw.signApk(target);
+                        signPm.setProgress(idx + 1, targets.size());
+                    }
+                } catch (Exception e) {
+                    signErr = e;
+                } finally {
+                    signPm.dismiss();
+                }
+                if (signErr != null) {
+                    new ErrorUtil(this).showError(signErr);
+                } else {
+                    AppExecutors.runOnUiIfAlive(this,
+                            () -> showBatchExtractDone(total, batchSingle, batchPath, singleOutput));
+                }
+            });
+        }, () -> AppExecutors.runOnUiIfAlive(this,
+                () -> showBatchExtractDone(total, batchSingle, batchPath, singleOutput)));
+    }
+
+    private void showBatchExtractDone(int total, boolean batchSingle, String batchPath, File singleOutput) {
+        if (batchSingle) {
+            String outPath = singleOutput != null ? singleOutput.getPath() : batchPath;
+            showFinishedDialog(outPath, null).run();
+        } else {
+            Extensions.showMessage(this, getString(R.string.batch_done_x, total));
+        }
+    }
+
     private File doExtract(AppInfo ai, boolean antisplit, File output,
-                           FileUtils.TransferListener listener, ProgressManager progressManager) throws Exception {
+                           FileUtils.TransferListener listener, ProgressManager progressManager,
+                           boolean preReserved) throws Exception {
         File baseApk = new File(ai.filePath);
         File apkDirectory = baseApk.getParentFile();
+        if (apkDirectory == null) throw new IOException("Cannot access APK directory");
         boolean split = LegacyUtils.aboveSdk20 && ai.isSplit;
-        File finalOutput;
+        File finalOutput = preReserved ? output : FileUtils.getUnusedFile(output);
         if (split && antisplit) {
-            // Register the rename target before merging so a failed or
-            // cancelled merge deletes its partial output.
-            finalOutput = FileUtils.getUnusedFile(output);
             // mergeBundle writes (and only returns on success) its own
             // "<package>.apk" in the extract folder, so snapshot that unused
             // name immediately before calling it: on failure that file holds
@@ -1716,7 +1794,6 @@ public class APKExtractorActivity extends BaseActivity {
             }
         }
         else {
-            finalOutput = FileUtils.getUnusedFile(output);
             if (split) {
                 try (ZipFile zf = new ZipFile(finalOutput)) {
                     ZipParameters zp = MergeUtil.newPreferredZipParameters(this);
@@ -1782,11 +1859,7 @@ public class APKExtractorActivity extends BaseActivity {
     }
 
     private void performExtract(AppInfo ai, boolean antisplit, boolean showFinishedDialog) {
-        final String pkgName = ai.packageName;
-        StringBuilder fileName = new StringBuilder(saveWithPkgName ? pkgName : ai.name).append(' ').append('v').append(ai.versionName);
-        fileName.append(".apk");
-        if (LegacyUtils.aboveSdk20 && ai.isSplit && !antisplit) fileName.append('s');
-        String fileNameString = fileName.toString();
+        String fileNameString = buildExtractFileName(ai, antisplit);
         File output = new File(getAppFolder(this), fileNameString);
 
         ProgressManager pm = new ProgressManager(this, true).show();
@@ -1794,7 +1867,7 @@ public class APKExtractorActivity extends BaseActivity {
 
         AppExecutors.io().execute(() -> {
             try {
-                File finalOutput = doExtract(ai, antisplit, output, null, pm);
+                File finalOutput = doExtract(ai, antisplit, output, null, pm, false);
                 pm.dismiss();
                 boolean wasSplit = LegacyUtils.aboveSdk20 && ai.isSplit;
                 if (wasSplit && antisplit && signApk && PreferenceManager.getDefaultSharedPreferences(this).getBoolean("autosign", true)) {
