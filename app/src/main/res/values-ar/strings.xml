@@ -3091,4 +3091,5 @@
     <string name="font_metrics_preview_fmt">معاينة %1$dsp | أعلى: %2$.1f  صعود: %3$.1f  هبوط: %4$.1f  أسفل: %5$.1f  تباعد: %6$.1f</string>
     <string name="font_metrics_sfnt_fmt">%1$s · %2$d جدول · %3$d UPM · hhea(%4$d / %5$d / فراغ %6$d)</string>
     <string name="batch_rename_natural_sort">ترتيب رقمي طبيعي (1، 2، …، 10)</string>
+    <string name="log_inject_docs_message">الكود المحقون: const-string tag، وconst-string message، وinvoke-static AutoLog-&gt;d(String, String). يتم حقن البناة (Constructors) بعد استدعاء super. عند تفعيل تسجيل الخروج، يُضاف نفس الاستدعاء قبل كل return. يمكن إلحاق قيم المعاملات وقيم الإرجاع عبر دوال AutoLog المساعدة المصنفة حسب النوع؛ حيث تُنسخ القيمة إلى سجلات عالية جديدة أولاً. تُسجّل قراءات الحقول بعد iget/sget وكتاباتها قبل iput/sput عبر نفس الدوال المساعدة. يُدمج مستوى السجل (Log) داخل الدالة المساعدة المُولّدة، لذلك تستخدم كل الأسطر الأولوية المختارة. يُحفظ الناتج باسم name_logged.apk ويُوقَّع بالمسار المعتاد عند تفعيل التوقيع التلقائي. يمكنك تصفية logcat ببادئة الوسم MP/.</string>
 </resources>
