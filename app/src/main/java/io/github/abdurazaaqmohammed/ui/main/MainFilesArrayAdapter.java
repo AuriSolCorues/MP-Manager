@@ -271,16 +271,19 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
             return false;
         }
         if (!virtualOriginResolved && !(current instanceof SafFile)) {
-            PrivilegeManager.Backend backend = PrivilegeManager.Files.active(context);
+            PrivilegeManager.Backend backend = PrivilegeManager.Files.activeCached(context);
             boolean rootBrowse = backend == PrivilegeManager.Backend.ROOT;
-            boolean targetCanRead = false;
-            try {
-                targetCanRead = target.canRead();
-            } catch (Exception ignored) {}
             String targetPath = target.getAbsolutePath();
             boolean shizukuAllowed = backend == PrivilegeManager.Backend.SHIZUKU
                     && PathGuards.isShizukuUpTarget(targetPath,
                             PrivilegeManager.Shizuku.isAllowed(targetPath));
+            boolean targetCanRead = false;
+            if (!rootBrowse && !loaderListable
+                    && !(shizukuAllowed && !"/storage".equals(PathGuards.normalizePath(targetPath)))) {
+                try {
+                    targetCanRead = target.canRead();
+                } catch (Exception ignored) {}
+            }
             String currentPath = current != null ? current.getAbsolutePath() : null;
             if (!PathGuards.canStepUpTo(currentPath, targetPath,
                     rootBrowse, targetCanRead, shizukuAllowed)) {
@@ -846,7 +849,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
         boolean isHidden = false;
         if (position > 0) {
             if (file != null) {
-                isHidden = file.getName().startsWith(".") || file.isHidden() || listPrefs.manuallyHidden().contains(file.getPath());
+                isHidden = file.getName().startsWith(".") || listPrefs.manuallyHidden().contains(file.getPath());
             } else if (entry != null) {
                 isHidden = entry.getName().startsWith(".") || listPrefs.manuallyHidden().contains(entry.getFullPath());
             }
@@ -2303,6 +2306,12 @@ final View.OnClickListener originalClickListener;
         isMultiSelectMode = true;
         for (int i = (isInZip ? 0 : 1); i < values.length; i++) selectedPositions.add(i);
         notifyDataSetChanged();
+    }
+
+    public void cancelIconLoader() {
+        if (iconLoader != null) {
+            iconLoader.cancel();
+        }
     }
 
     @Override

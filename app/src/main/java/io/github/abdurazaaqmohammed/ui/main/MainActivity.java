@@ -2237,7 +2237,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             loadSafFolderInPane(SafFs.wrap(folder), pane1, addToHistory);
             return;
         }
-        if (!folder.isDirectory() && ArchiveUtil.isSupportedArchive(folder.getName())) {
+        if (ArchiveUtil.isSupportedArchive(folder.getName()) && !folder.isDirectory()) {
             loadZipFolderInPane(folder, "", pane1, addToHistory);
             return;
         }
@@ -2473,8 +2473,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
      *         (the user has already been notified in that case).
      */
     private File[] filterNotHidden(File[] raw) {
-        if (raw == null) return null;
-        return Arrays.stream(raw).filter(this::isNotHidden).toArray(File[]::new);
+        return sortFilter.filterNotHidden(raw);
     }
 
     private File[] listPlainFolder(File folder, boolean pane1, long generation) {
@@ -3234,6 +3233,13 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         else paneLoadGen2++;
     }
 
+    private void cancelPaneIconLoader(boolean pane1) {
+        RecyclerView rv = findViewById(pane1 ? R.id.listViewPane1 : R.id.listViewPane2);
+        if (rv != null && rv.getAdapter() instanceof MainFilesArrayAdapter adapter) {
+            adapter.cancelIconLoader();
+        }
+    }
+
     /**
      * Cold-start / non-interactive plain-folder load: listing, filtering and
      * sorting run on {@link #listingExecutor}; only the adapter bind runs on
@@ -3255,7 +3261,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
      */
     public void loadFolderInPaneAsync(File folder, boolean pane1, boolean addToHistory, Runnable afterBind) {
         if (folder instanceof RemoteFile || folder instanceof FTPFileWrapper || SafFs.isSaf(folder)
-                || (!folder.isDirectory() && ArchiveUtil.isSupportedArchive(folder.getName()))) {
+                || (ArchiveUtil.isSupportedArchive(folder.getName()) && !folder.isDirectory())) {
             loadFolderInPane(folder, pane1, addToHistory);
             if (afterBind != null) {
                 try {
@@ -3266,6 +3272,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             return;
         }
         invalidatePaneLoad(pane1);
+        cancelPaneIconLoader(pane1);
         final long gen = pane1 ? paneLoadGen1 : paneLoadGen2;
         final String folderPath = folder.getAbsolutePath();
         saveCurrentPaneScroll(pane1);
@@ -3286,11 +3293,12 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                 });
                 return;
             }
-            if (files == null) return;
+            if (files == null || gen != (pane1 ? paneLoadGen1 : paneLoadGen2)) return;
             try {
                 sortFiles(files, folderPath);
             } catch (Exception ignored) {
             }
+            if (gen != (pane1 ? paneLoadGen1 : paneLoadGen2)) return;
             handler.post(() -> {
                 try {
                     if (isFinishing() || isDestroyed()) return;
@@ -3644,6 +3652,9 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                 DirSizeCache.invalidatePrefix(currentFolder);
             }
             PrivilegeManager.Root.invalidateListCache(this);
+            if (currentFolder != null) {
+                PrivilegeManager.Shizuku.invalidateListingTree(currentFolder.getAbsolutePath());
+            }
         } catch (Exception ignored) { }
         reloadOnePane(pane1, false);
         reloadOnePane(!pane1, false);

@@ -58,11 +58,50 @@ public final class AccessManager {
         return Backend.NONE;
     }
 
+    /**
+     * Cached variant of {@link #active(Context)} for UI-thread checks so navigation
+     * never blocks on synchronous Binder or root IPC.
+     */
+    public static Backend activeCached(Context context) {
+        if (context == null) return Backend.NONE;
+        RootManager rm = RootManager.getInstance(context);
+        WorkingModePrefs.WorkingMode mode = rm.getWorkingMode();
+        if (mode == WorkingModePrefs.WorkingMode.ROOT) {
+            return rm.isRootAvailableCached() ? Backend.ROOT : Backend.NONE;
+        }
+        if (mode == WorkingModePrefs.WorkingMode.SHIZUKU && Build.VERSION.SDK_INT >= 23) {
+            return ShizukuManager.readyCachedOrCheck() ? Backend.SHIZUKU : Backend.NONE;
+        }
+        return Backend.NONE;
+    }
+
     public static boolean fileOpsOn(Context context) {
         if (context == null) return false;
         Backend backend = active(context);
         if (backend == Backend.ROOT) return canUseRoot(context);
         if (backend == Backend.SHIZUKU) return canUseShizuku(context);
+        return false;
+    }
+
+    /** Cached variant of {@link #fileOpsOn(Context)} safe for UI-thread adapter construction. */
+    public static boolean fileOpsOnCached(Context context) {
+        if (context == null) return false;
+        Backend backend = activeCached(context);
+        if (backend == Backend.ROOT) {
+            try {
+                return rootOpsEnabled(context);
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        if (backend == Backend.SHIZUKU) {
+            try {
+                SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+                return prefs.getBoolean("shizuku_file_ops", false);
+            } catch (Exception e) {
+                return false;
+            }
+        }
         return false;
     }
 
@@ -998,7 +1037,12 @@ public final class AccessManager {
 
     public static void warmUp(Context context) {
         try {
-            if (active(context) == Backend.SHIZUKU) ShizukuManager.warmUp(context);
+            Backend backend = active(context);
+            if (backend == Backend.SHIZUKU) {
+                ShizukuManager.warmUp(context);
+            } else if (backend == Backend.ROOT) {
+                RootManager.getInstance(context).kickNsProbe();
+            }
         } catch (Exception ignored) {
         }
     }

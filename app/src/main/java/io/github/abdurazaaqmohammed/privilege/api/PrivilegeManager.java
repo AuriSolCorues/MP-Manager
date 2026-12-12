@@ -51,6 +51,7 @@ import io.github.abdurazaaqmohammed.privilege.internal.RootPermissionHelper;
 import io.github.abdurazaaqmohammed.privilege.internal.RootStaging;
 import io.github.abdurazaaqmohammed.privilege.internal.ShizukuFile;
 import io.github.abdurazaaqmohammed.privilege.internal.ShizukuFileOps;
+import io.github.abdurazaaqmohammed.privilege.internal.ShizukuListingCache;
 import io.github.abdurazaaqmohammed.util.io.DirectoryStats;
 import io.github.abdurazaaqmohammed.privilege.api.FileOpsSession.CopyOp;
 
@@ -64,6 +65,13 @@ public final class PrivilegeManager {
 
     public static Backend active(Context context) {
         AccessManager.Backend legacy = AccessManager.active(context);
+        if (legacy == AccessManager.Backend.ROOT) return Backend.ROOT;
+        if (legacy == AccessManager.Backend.SHIZUKU) return Backend.SHIZUKU;
+        return Backend.NONE;
+    }
+
+    public static Backend activeCached(Context context) {
+        AccessManager.Backend legacy = AccessManager.activeCached(context);
         if (legacy == AccessManager.Backend.ROOT) return Backend.ROOT;
         if (legacy == AccessManager.Backend.SHIZUKU) return Backend.SHIZUKU;
         return Backend.NONE;
@@ -107,7 +115,11 @@ public final class PrivilegeManager {
 
         public static Backend active(Context context) { return PrivilegeManager.active(context); }
 
+        public static Backend activeCached(Context context) { return PrivilegeManager.activeCached(context); }
+
         public static boolean fileOpsOn(Context context) { return AccessManager.fileOpsOn(context); }
+
+        public static boolean fileOpsOnCached(Context context) { return AccessManager.fileOpsOnCached(context); }
 
         public static boolean extractorOn(Context context) { return AccessManager.extractorOn(context); }
 
@@ -236,6 +248,8 @@ public final class PrivilegeManager {
 
         public static boolean ready() { return ShizukuManager.ready(); }
 
+        public static boolean readyCachedOrCheck() { return ShizukuManager.readyCachedOrCheck(); }
+
         public static void requestPermission(Activity activity,
                                          rikka.shizuku.Shizuku.OnRequestPermissionResultListener listener) { ShizukuManager.requestPermission(activity, listener); }
 
@@ -250,6 +264,8 @@ public final class PrivilegeManager {
         public static boolean isAllowed(String path) { return ShizukuManager.isAllowed(path); }
 
         public static boolean isTopLevel(String path) { return ShizukuManager.isTopLevel(path); }
+
+        public static void invalidateListingTree(String path) { ShizukuListingCache.invalidateTree(path); }
 
         public static boolean exists(Context context, String path) { return ShizukuManager.exists(context, path); }
 

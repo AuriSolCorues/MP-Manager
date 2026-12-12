@@ -58,10 +58,12 @@ public final class ShizukuShell {
                 listenerRegistered = true;
                 Shizuku.addBinderReceivedListenerSticky(() -> {
                     Log.d(TAG, "binder received, granted=" + isGranted());
+                    ShizukuManager.clearCachedState();
                     notifyBinderCallbacks();
                 });
                 Shizuku.addBinderDeadListener(() -> {
                     Log.d(TAG, "binder dead");
+                    ShizukuManager.clearCachedState();
                     ShizukuListingCache.clearAll();
                     NativeRootManager.resetShizukuServe();
                     shutdownPool();
