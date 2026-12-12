@@ -1336,10 +1336,7 @@ public class APKExtractorActivity extends BaseActivity {
                         // pre-existing extraction.
                         File target = null;
                         try {
-                            StringBuilder name = new StringBuilder(saveWithPkgName ? ai.packageName : ai.name)
-                                    .append(' ').append('v').append(ai.versionName).append(".apk");
-                            if (LegacyUtils.aboveSdk20 && ai.isSplit && !antisplit) name.append('s');
-                            target = reserveUnusedFile(reservedOutputs, getAppFolder(this), name.toString());
+                            target = reserveUnusedFile(reservedOutputs, getAppFolder(this), buildExtractFileName(ai, antisplit));
                             batch.control().checkpoint();
                             File extracted = doExtract(ai, antisplit, target, listener, batch, target);
                             succeeded.incrementAndGet();
@@ -1751,6 +1748,26 @@ public class APKExtractorActivity extends BaseActivity {
      * A null {@code reservedOutput} keeps the single-item behaviour
      * (derive via getUnusedFile as before).
      */
+    /**
+     * Output filename for an extraction, shared by the batch and single
+     * paths. Both components are sanitized: {@code ai.name} is the
+     * developer-controlled app label, so a '/' in it would silently turn
+     * the output into a subpath (or traverse with "../"), and a null label
+     * would otherwise render as the literal "null".
+     */
+    private String buildExtractFileName(AppInfo ai, boolean antisplit) {
+        String base = sanitizeExtractComponent(saveWithPkgName ? ai.packageName : ai.name);
+        String version = sanitizeExtractComponent(ai.versionName);
+        StringBuilder name = new StringBuilder(base).append(' ').append('v').append(version).append(".apk");
+        if (LegacyUtils.aboveSdk20 && ai.isSplit && !antisplit) name.append('s');
+        return name.toString();
+    }
+
+    private static String sanitizeExtractComponent(String raw) {
+        if (raw == null || raw.isEmpty()) return "app";
+        return raw.replace('/', '_').replace('\\', '_');
+    }
+
     private static File reserveUnusedFile(Set<String> reserved, File dir, String name) {
         synchronized (reserved) {
             File candidate = FileUtils.getUnusedFile(new File(dir, name));
@@ -1776,9 +1793,9 @@ public class APKExtractorActivity extends BaseActivity {
         File baseApk = new File(ai.filePath);
         File apkDirectory = baseApk.getParentFile();
         boolean split = LegacyUtils.aboveSdk20 && ai.isSplit;
+        if (split && apkDirectory == null) throw new IOException("Cannot list " + baseApk.getPath());
         File finalOutput;
         if (split && antisplit) {
-            if (apkDirectory == null) throw new IOException("Cannot list " + baseApk);
             // Register the rename target before merging so a failed or
             // cancelled merge deletes its partial output. A batch-reserved
             // path is used verbatim (no re-derivation race); otherwise keep
@@ -1890,11 +1907,7 @@ public class APKExtractorActivity extends BaseActivity {
     }
 
     private void performExtract(AppInfo ai, boolean antisplit, boolean showFinishedDialog) {
-        final String pkgName = ai.packageName;
-        StringBuilder fileName = new StringBuilder(saveWithPkgName ? pkgName : ai.name).append(' ').append('v').append(ai.versionName);
-        fileName.append(".apk");
-        if (LegacyUtils.aboveSdk20 && ai.isSplit && !antisplit) fileName.append('s');
-        String fileNameString = fileName.toString();
+        String fileNameString = buildExtractFileName(ai, antisplit);
         File output = new File(getAppFolder(this), fileNameString);
 
         ProgressManager pm = new ProgressManager(this, true).show();
