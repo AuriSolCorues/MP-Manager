@@ -174,22 +174,35 @@ public final class DhizukuBackend implements PrivilegeBackend, ShellCap {
 
         @Override
         public boolean isInstalled(Context context) {
-            return context != null && Dhizuku.init(context);
+            try {
+                return context != null && Dhizuku.init(context);
+            } catch (Throwable t) {
+                return false;
+            }
         }
 
         @Override
         public void warmUp(Context context) {
-            Dhizuku.init(context);
+            try {
+                Dhizuku.init(context);
+            } catch (Throwable ignored) {
+                // Binder still pending or server gone; the next probe retries.
+            }
         }
 
         @Override
         public void requestPermission() {
-            Dhizuku.requestPermission(new DhizukuRequestPermissionListener() {
-                @Override
-                public void onRequestPermission(int grantResult) {
-                    // callers watch authorization via isGranted(); keep it fire-and-forget
-                }
-            });
+            try {
+                Dhizuku.requestPermission(new DhizukuRequestPermissionListener() {
+                    @Override
+                    public void onRequestPermission(int grantResult) {
+                        // callers watch authorization via isGranted(); keep it fire-and-forget
+                    }
+                });
+            } catch (Throwable t) {
+                // requireServer throws while the binder is pending; the
+                // caller surfaces "not granted" through isGranted().
+            }
         }
 
         @Override
