@@ -3506,8 +3506,6 @@ Layout Inspector
     <string name="epub_next">下一章</string>
     <string name="epub_open_failed">无法解析此 EPUB。它可能受 DRM 保护或已损坏。</string>
     <string name="epub_previous">上一章</string>
-    <string name="hardening_done_mixed">已写入 %1$s（%2$d 个字符串已加密，%3$d 处 manifest 更改）</string>
-    <string name="hardening_done_strings">已写入 %1$s（%2$d 个字符串已加密）</string>
     <string name="hardening_rule_encrypt_strings">加密 DEX 代码中的字符串常量</string>
     <string name="hardening_strings_serialization_skipped">为保持代码有效，已跳过 %1$d 个 DEX 文件的字符串加密。</string>
     <string name="jasm_clipboard_truncated">已复制前 65,536 个字符。完整内容请使用分享功能。</string>

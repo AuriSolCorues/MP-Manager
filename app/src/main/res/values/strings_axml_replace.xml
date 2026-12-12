@@ -31,5 +31,5 @@
     <string name="axml_replace_done">Replaced %1$d values in %2$d XML files</string>
     <string name="axml_replace_failed">AXML replace failed: %1$s</string>
     <string name="axml_replace_failed_generic">AXML replace failed</string>
-    <string name="axml_replace_invalid_replacement">Invalid replacement: check group references such as $1 and avoid a trailing backslash</string>
+    <string name="axml_replace_invalid_replacement">Invalid replacement for binary XML: check group references such as $1 and avoid a trailing backslash</string>
 </resources>
