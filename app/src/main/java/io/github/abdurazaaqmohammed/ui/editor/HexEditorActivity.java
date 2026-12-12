@@ -1210,7 +1210,8 @@ public class HexEditorActivity extends BaseActivity {
     private boolean copyToClipboard(String text) {
         try {
             ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("hex", text));
+            if (cm == null) return false;
+            cm.setPrimaryClip(ClipData.newPlainText("hex", text));
             return true;
         } catch (RuntimeException e) {
             new ErrorUtil(this).showError(e);

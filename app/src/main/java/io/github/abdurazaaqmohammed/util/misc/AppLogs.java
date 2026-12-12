@@ -80,7 +80,7 @@ public class AppLogs {
                 fw.write(sw.toString());
             }
             return out;
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
             return null;
         }
     }

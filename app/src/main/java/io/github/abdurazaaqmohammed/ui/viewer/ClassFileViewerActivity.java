@@ -111,6 +111,7 @@ public class ClassFileViewerActivity extends BaseActivity {
         if (filePath != null && loadedModified >= 0) {
             File target = new File(filePath);
             if (target.isFile() && (target.lastModified() != loadedModified || target.length() != loadedLength)) {
+                loadedModified = -1L;
                 parseAsync(filePath);
             }
         }
@@ -173,6 +174,7 @@ public class ClassFileViewerActivity extends BaseActivity {
         }
         if (resultCode == RESULT_OK && data != null) {
             session.markModified();
+            loadedModified = -1L;
             parseAsync(filePath);
         }
     }

@@ -1159,6 +1159,7 @@ public class EntryDialogs {
                                 } else readableSources.add(s);
                             }
                         } catch (Exception e) {
+                            if (outerStageRef[0] != null) Util.deleteDir(outerStageRef[0]);
                             pm.dismiss();
                             new ErrorUtil(context).showError(e);
                             return;
@@ -1196,7 +1197,6 @@ public class EntryDialogs {
                 final boolean finalToRoot = outputToRoot;
                 final boolean finalToSaf = outputToSaf;
                 final File finalStageTmp = compressStageTmp;
-                outerStageRef[0] = null;
 
                 if (format.equals(".zip")) {
                     ZipParameters zipParameters = new ZipParameters();
@@ -1288,6 +1288,7 @@ public class EntryDialogs {
                         if (finalStageTmp != null) Util.deleteDir(finalStageTmp);
                     }
                 }
+                outerStageRef[0] = null;
             } catch (Throwable t) {
                 pm.dismiss();
                 if (outerStageRef[0] != null) Util.deleteDir(outerStageRef[0]);

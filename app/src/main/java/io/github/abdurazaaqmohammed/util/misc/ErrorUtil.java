@@ -50,6 +50,8 @@ import io.github.codehasan.colorpicker.extensions.Extensions;
 public class ErrorUtil {
     private static final int MAX_CLIPBOARD_CHARS = 65536;
     private static final int MAX_CAUSE_DEPTH = 16;
+    private static final int MAX_TECHNICAL_CHARS = 32_000;
+    private static final String TRUNCATION_MARKER = "\n... [truncated]";
 
     private enum ErrorKind {
         PERMISSION(R.string.err_title_permission, R.string.err_summary_permission),
@@ -80,13 +82,23 @@ public class ErrorUtil {
 
     private void copyText(CharSequence text) {
         if (text == null) return;
-        ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
-        if (cm == null) return;
-        CharSequence toCopy = text.length() > MAX_CLIPBOARD_CHARS ? text.subSequence(0, MAX_CLIPBOARD_CHARS) : text;
         try {
+            ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null) {
+                Extensions.showMessage(context, context.getString(R.string.failed));
+                return;
+            }
+            CharSequence toCopy = text;
+            if (text.length() > MAX_CLIPBOARD_CHARS) {
+                toCopy = text.subSequence(0, MAX_CLIPBOARD_CHARS) + TRUNCATION_MARKER;
+            }
             cm.setPrimaryClip(ClipData.newPlainText("log", toCopy));
             Extensions.showMessage(context, context.getString(R.string.copied));
         } catch (RuntimeException ignored) {
+            try {
+                Extensions.showMessage(context, context.getString(R.string.failed));
+            } catch (RuntimeException ignored2) {
+            }
         }
     }
 
@@ -108,14 +120,61 @@ public class ErrorUtil {
     }
 
     public void showError(Throwable e) {
-        if (e != null) {
+        // Cheap classification stays synchronous; the crash-log write and the
+        // stack-trace rendering (both heavy, and the latter can OOM) move to
+        // the io pool, and this method must never throw to its caller.
+        ErrorKind kind;
+        try {
+            kind = e == null ? ErrorKind.GENERIC : classify(e);
+        } catch (Throwable ignored) {
+            kind = ErrorKind.GENERIC;
+        }
+        final ErrorKind finalKind = kind;
+        try {
+            AppExecutors.io().execute(() -> {
+                String technicalDetails;
+                try {
+                    if (e != null && finalKind != ErrorKind.NO_APP) {
+                        try {
+                            AppLogs.writeCrash(e, context);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    technicalDetails = buildTechnicalDetails(e);
+                } catch (Throwable t) {
+                    technicalDetails = capTechnicalText(fallbackTechnicalDetails(e));
+                }
+                final String details = technicalDetails;
+                AppExecutors.runOnUiIfAlive(context, () -> {
+                    try {
+                        showFormattedDialog(finalKind, details);
+                    } catch (Throwable ignored) {
+                    }
+                });
+            });
+        } catch (Throwable ignored) {
             try {
-                AppLogs.writeCrash(e, context);
-            } catch (Exception ignored) {
+                showFormattedDialog(ErrorKind.GENERIC, capTechnicalText(fallbackTechnicalDetails(e)));
+            } catch (Throwable ignored2) {
             }
         }
-        ErrorKind kind = e == null ? ErrorKind.GENERIC : classify(e);
-        showFormattedDialog(kind, buildTechnicalDetails(e));
+    }
+
+    private static String fallbackTechnicalDetails(Throwable e) {
+        if (e == null) return "Exception: <null>\n";
+        try {
+            String msg = e.getMessage();
+            return e.getClass().getName() + (msg == null || msg.isEmpty() ? "" : ": " + msg) + "\n";
+        } catch (Throwable ignored) {
+            return "Exception: <failed to render details>\n";
+        }
+    }
+
+    private static String capTechnicalText(String text) {
+        if (text == null) return "";
+        if (text.length() <= MAX_TECHNICAL_CHARS) return text;
+        int keep = Math.max(0, MAX_TECHNICAL_CHARS - TRUNCATION_MARKER.length());
+        return text.substring(0, keep) + TRUNCATION_MARKER;
     }
 
     private void showFormattedDialog(ErrorKind kind, String technicalDetails) {
@@ -163,7 +222,7 @@ public class ErrorUtil {
         }
         sb.append('\n');
         appendEnvironment(sb);
-        return sb.toString();
+        return capTechnicalText(sb.toString());
     }
 
     private void appendEnvironment(StringBuilder sb) {
@@ -171,12 +230,12 @@ public class ErrorUtil {
         try {
             String name = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
             if (name != null) currentVer = name;
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
         }
         String modeLabel = "Unknown";
         try {
             modeLabel = WorkingModePrefs.get(context).label;
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
         }
         sb.append("MP Manager v").append(currentVer).append('\n')
                 .append("Android ").append(Build.VERSION.RELEASE)
@@ -187,27 +246,117 @@ public class ErrorUtil {
     }
 
     private static ErrorKind classify(Throwable root) {
-        List<Throwable> chain = new ArrayList<>();
-        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        Throwable cur = root;
-        while (cur != null && chain.size() < MAX_CAUSE_DEPTH && seen.add(cur)) {
-            chain.add(cur);
-            cur = cur.getCause();
-        }
-        // Inspect deepest root cause first so wrappers do not mask specific failures.
+        List<Throwable> chain = collectChain(root);
+        if (chain.isEmpty()) return ErrorKind.GENERIC;
+        List<String> lowers = new ArrayList<>(chain.size());
+        for (Throwable t : chain) lowers.add(lowerMessage(t));
+
+        // Phases run over the whole chain (causes + suppressed), deepest first
+        // within a phase so wrappers do not mask specific failures. Message
+        // substrings run only after every type/errno match has been ruled out,
+        // so e.g. a FileNotFoundException whose path contains "corrupt" or
+        // "login" still classifies as NOT_FOUND, not ARCHIVE/NETWORK. Errno
+        // runs before the NOT_FOUND type check because Android wraps
+        // EACCES/EROFS/ENOSPC/ENOENT inside FileNotFoundException on open().
+        // 1. Type mappings.
         for (int i = chain.size() - 1; i >= 0; i--) {
-            ErrorKind kind = classifySingle(chain.get(i));
+            ErrorKind kind = classifyByType(chain.get(i), lowers.get(i));
             if (kind != null) return kind;
+        }
+        // 2. Errno.
+        for (int i = chain.size() - 1; i >= 0; i--) {
+            Throwable t = chain.get(i);
+            int errno = (t instanceof ErrnoException) ? ((ErrnoException) t).errno : extractErrno(lowers.get(i));
+            ErrorKind kind = classifyErrno(errno);
+            if (kind != null) return kind;
+        }
+        // 3. NOT_FOUND type.
+        for (int i = chain.size() - 1; i >= 0; i--) {
+            if (isNotFoundType(chain.get(i))) return ErrorKind.NOT_FOUND;
+        }
+        // 4. Message substrings, in order: NOT_FOUND, PERMISSION, NO_SPACE,
+        //    PATH, ARCHIVE, NETWORK (network last).
+        for (int i = chain.size() - 1; i >= 0; i--) {
+            if (isNotFoundMessage(lowers.get(i))) return ErrorKind.NOT_FOUND;
+        }
+        for (int i = chain.size() - 1; i >= 0; i--) {
+            if (isPermissionMessage(lowers.get(i))) return ErrorKind.PERMISSION;
+        }
+        for (int i = chain.size() - 1; i >= 0; i--) {
+            if (isNoSpaceMessage(lowers.get(i))) return ErrorKind.NO_SPACE;
+        }
+        for (int i = chain.size() - 1; i >= 0; i--) {
+            if (isPathIssueMessage(lowers.get(i))) return ErrorKind.PATH_ISSUE;
+        }
+        for (int i = chain.size() - 1; i >= 0; i--) {
+            if (isArchiveMessage(lowers.get(i))) return ErrorKind.ARCHIVE_FORMAT;
+        }
+        for (int i = chain.size() - 1; i >= 0; i--) {
+            if (isNetworkMessage(lowers.get(i))) return ErrorKind.NETWORK;
         }
         return ErrorKind.GENERIC;
     }
 
-    private static ErrorKind classifySingle(Throwable t) {
+    private static List<Throwable> collectChain(Throwable root) {
+        List<Throwable> chain = new ArrayList<>();
+        if (root == null) return chain;
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Throwable cur = root;
+        while (cur != null && chain.size() < MAX_CAUSE_DEPTH && seen.add(cur)) {
+            chain.add(cur);
+            addSuppressed(cur, 1, chain, seen);
+            Throwable cause;
+            try {
+                cause = cur.getCause();
+            } catch (Throwable ignored) {
+                break;
+            }
+            cur = cause;
+        }
+        return chain;
+    }
+
+    private static void addSuppressed(Throwable t, int depth, List<Throwable> chain, Set<Throwable> seen) {
+        if (t == null || depth > 2) return;
+        Throwable[] suppressed;
+        try {
+            suppressed = t.getSuppressed();
+        } catch (Throwable ignored) {
+            return;
+        }
+        if (suppressed == null) return;
+        for (Throwable s : suppressed) {
+            Throwable cur = s;
+            while (cur != null && chain.size() < MAX_CAUSE_DEPTH * 4 && seen.add(cur)) {
+                chain.add(cur);
+                if (depth < 2) {
+                    addSuppressed(cur, depth + 1, chain, seen);
+                }
+                Throwable cause;
+                try {
+                    cause = cur.getCause();
+                } catch (Throwable ignored) {
+                    break;
+                }
+                cur = cause;
+            }
+        }
+    }
+
+    private static String lowerMessage(Throwable t) {
+        try {
+            String msg = t.getMessage();
+            return msg == null ? "" : msg.toLowerCase(Locale.ROOT);
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static ErrorKind classifyByType(Throwable t, String lower) {
         if (t instanceof OutOfMemoryError || t instanceof TransactionTooLargeException || t instanceof NegativeArraySizeException) {
             return ErrorKind.MEMORY;
         }
         String clsName = t.getClass().getName();
-        String lower = t.getMessage() == null ? "" : t.getMessage().toLowerCase(Locale.ROOT);
 
         if (t instanceof ActivityNotFoundException
                 || "android.os.FileUriExposedException".equals(clsName)
@@ -215,31 +364,21 @@ public class ErrorUtil {
             return ErrorKind.NO_APP;
         }
 
-        int errno = (t instanceof ErrnoException) ? ((ErrnoException) t).errno : extractErrno(lower);
-        ErrorKind errnoKind = classifyErrno(errno);
-        if (errnoKind != null) return errnoKind;
-
-        // Check permission and space tokens before FileNotFoundException because Android
-        // wraps EACCES/EROFS/ENOSPC inside FileNotFoundException on open().
-        ErrorKind priorityKind = classifyPermissionOrSpace(lower);
-        if (priorityKind != null) return priorityKind;
-
         if (t instanceof SecurityException || "java.nio.file.AccessDeniedException".equals(clsName)) {
             return ErrorKind.PERMISSION;
         }
 
-        // Check network errors before InterruptedIOException since SocketTimeoutException extends it.
+        // Check network types before InterruptedIOException since SocketTimeoutException extends it.
         if (t instanceof UnknownHostException
                 || t instanceof ConnectException
                 || t instanceof SocketTimeoutException
                 || t instanceof SocketException
                 || t instanceof SSLException
-                || clsName.endsWith(".EZFtpNoInitException")
-                || isNetworkMessage(lower)) {
+                || clsName.endsWith(".EZFtpNoInitException")) {
             return ErrorKind.NETWORK;
         }
 
-        if (TransferCancelledException.isCancellation(t)
+        if (t instanceof TransferCancelledException
                 || t instanceof CancellationException
                 || t instanceof InterruptedException
                 || t instanceof InterruptedIOException) {
@@ -251,31 +390,22 @@ public class ErrorUtil {
                 || t instanceof GeneralSecurityException
                 || clsName.endsWith(".CertException")
                 || clsName.endsWith(".CertParseError")
-                || clsName.endsWith(".ParsingException")
-                || isArchiveMessage(lower)) {
+                || clsName.endsWith(".ParsingException")) {
             return ErrorKind.ARCHIVE_FORMAT;
         }
 
-        if (isPathIssueMessage(lower)) {
-            return ErrorKind.PATH_ISSUE;
-        }
-
-        if (t instanceof FileNotFoundException
-                || "java.nio.file.NoSuchFileException".equals(clsName)
-                || isNotFoundMessage(lower)) {
-            return ErrorKind.NOT_FOUND;
-        }
-
         return null;
+    }
+
+    private static boolean isNotFoundType(Throwable t) {
+        return t instanceof FileNotFoundException
+                || "java.nio.file.NoSuchFileException".equals(t.getClass().getName());
     }
 
     private static ErrorKind classifyText(String text) {
         String lower = text.toLowerCase(Locale.ROOT);
         ErrorKind errnoKind = classifyErrno(extractErrno(lower));
         if (errnoKind != null) return errnoKind;
-
-        ErrorKind priorityKind = classifyPermissionOrSpace(lower);
-        if (priorityKind != null) return priorityKind;
 
         if (lower.contains("outofmemoryerror") || lower.contains("transactiontoolargeexception")) {
             return ErrorKind.MEMORY;
@@ -285,10 +415,13 @@ public class ErrorUtil {
                 || lower.contains("fileuriexposedexception")) {
             return ErrorKind.NO_APP;
         }
-        if (isNetworkMessage(lower)) return ErrorKind.NETWORK;
-        if (isArchiveMessage(lower)) return ErrorKind.ARCHIVE_FORMAT;
-        if (isPathIssueMessage(lower)) return ErrorKind.PATH_ISSUE;
+        // Same substring order as classify(Throwable): network last.
         if (isNotFoundMessage(lower)) return ErrorKind.NOT_FOUND;
+        if (isPermissionMessage(lower)) return ErrorKind.PERMISSION;
+        if (isNoSpaceMessage(lower)) return ErrorKind.NO_SPACE;
+        if (isPathIssueMessage(lower)) return ErrorKind.PATH_ISSUE;
+        if (isArchiveMessage(lower)) return ErrorKind.ARCHIVE_FORMAT;
+        if (isNetworkMessage(lower)) return ErrorKind.NETWORK;
         return null;
     }
 
@@ -341,23 +474,21 @@ public class ErrorUtil {
         return null;
     }
 
-    private static ErrorKind classifyPermissionOrSpace(String lower) {
-        if (lower.contains("permission denied")
+    private static boolean isPermissionMessage(String lower) {
+        return lower.contains("permission denied")
                 || lower.contains("operation not permitted")
                 || lower.contains("access denied")
                 || lower.contains("read-only file system")
                 || lower.contains("eacces")
                 || lower.contains("eperm")
-                || lower.contains("erofs")) {
-            return ErrorKind.PERMISSION;
-        }
-        if (lower.contains("no space left")
+                || lower.contains("erofs");
+    }
+
+    private static boolean isNoSpaceMessage(String lower) {
+        return lower.contains("no space left")
                 || lower.contains("enospc")
                 || lower.contains("disk quota exceeded")
-                || lower.contains("not enough space")) {
-            return ErrorKind.NO_SPACE;
-        }
-        return null;
+                || lower.contains("not enough space");
     }
 
     private static boolean isNetworkMessage(String lower) {

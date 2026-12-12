@@ -770,7 +770,9 @@ public class FilePropertiesDialog {
                         ExifInterface exif = new ExifInterface(file.getAbsolutePath());
                         exif.setAttribute(ExifInterface.TAG_DATETIME, formatExifDate(newTime));
                         exif.saveAttributes();
-                    } catch (Exception ignored) {}
+                    } catch (Exception ignored) {
+                        failedCount++;
+                    }
                 }
                 try {
                     if (PrivilegeManager.Files.touchMtime(context, file.getAbsolutePath(), newTime)) {
@@ -903,12 +905,18 @@ public class FilePropertiesDialog {
                     }
                     exif.saveAttributes();
                     if (originalMtime > 0) {
+                        boolean restoreFailed = false;
                         try {
-                            PrivilegeManager.Files.touchMtime(context, file.getAbsolutePath(), originalMtime);
+                            boolean restored = PrivilegeManager.Files.touchMtime(context, file.getAbsolutePath(), originalMtime);
+                            if (!restored) restoreFailed = true;
                             if (!accessiblePath.equals(file.getAbsolutePath())) {
-                                PrivilegeManager.Files.touchMtime(context, accessiblePath, originalMtime);
+                                boolean restoredAlt = PrivilegeManager.Files.touchMtime(context, accessiblePath, originalMtime);
+                                if (!restoredAlt) restoreFailed = true;
                             }
-                        } catch (Exception ignored) {}
+                        } catch (Exception ignored) {
+                            restoreFailed = true;
+                        }
+                        if (restoreFailed) failedCount++;
                     }
                     scanMediaFile(context, file.getAbsolutePath());
                     imageCount++;

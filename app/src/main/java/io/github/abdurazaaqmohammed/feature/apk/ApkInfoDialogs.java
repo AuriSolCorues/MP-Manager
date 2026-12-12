@@ -1236,6 +1236,7 @@ public class ApkInfoDialogs {
                                     final int[] selectedChoice = {0};
                                     final boolean[] selectedSign = {autoSignMeta != null && (autoSignMeta.equals("1") || autoSignMeta.equalsIgnoreCase("true"))};
                                     final Consumer<ActivityResult> runPlugin = result -> {
+                                        File outFile = null;
                                         try {
                                             Intent data = result == null ? null : result.getData();
                                             // The plugin result may carry its own
@@ -1252,7 +1253,7 @@ public class ApkInfoDialogs {
                                                     int dot = fileName.lastIndexOf('.');
                                                     outName = (dot > 0 ? fileName.substring(0, dot) : fileName) + "_killed.apk";
                                                 }
-                                                File outFile = new File(file.getParentFile(), outName);
+                                                outFile = new File(file.getParentFile(), outName);
                                                 int i = 1;
                                                 while (outFile.exists()) {
                                                     int d = outName.lastIndexOf('.');
@@ -1288,6 +1289,10 @@ public class ApkInfoDialogs {
                                                 }
                                             }
                                         } catch (Exception e) {
+                                            if (outFile != null) {
+                                                try { outFile.delete(); } catch (Exception ignored) {
+                                                }
+                                            }
                                             new ErrorUtil(context).showError(e);
                                         } finally {
                                             try { staged.delete(); } catch (Exception ignored) {

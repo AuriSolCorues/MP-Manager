@@ -672,8 +672,10 @@ public class FileOperationsHelper {
                     done += opFiles;
                     advanceActiveProgress(done, totalFiles);
                 } catch (Exception e) {
-                    // A cancelled or aborted native batch must not fall through to the plain path.
-                    if (TransferCancelledException.isCancellation(e) || e instanceof NativeCopyException) throw e;
+                    // A cancelled native batch must not fall through to the plain path.
+                    // A failed batch may still have moved some items, so other
+                    // failures fall through to the per-item salvage loop below.
+                    if (TransferCancelledException.isCancellation(e)) throw e;
                 } finally {
                     if (poller != null) poller.stop();
                 }
