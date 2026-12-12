@@ -53,7 +53,7 @@ screen-wide theme, accessibility or restoration acceptance.
 
 | Wave | Implemented baseline | Next / remaining scope |
 | --- | --- | --- |
-| A — common UI | Fields, scaffolds, ThemeDialogs, popup/feedback, search history, marquee motion gates | Remaining common utilities and feedback contracts; broader overlay/accessibility review |
+| A — common UI | Fields, scaffolds, ThemeDialogs, popup/feedback, search history, marquee motion gates; ErrorUtil dialogs (current slice) | Remaining common utilities and feedback contracts; broader overlay/accessibility review |
 | B — settings | EditorSettings, MainSettings and Dex Settings chrome; unified settings row coverage | Preference rows and remaining settings; activity-monitor integration blocked (historical §8.20) |
 | C — file/APK dialogs | Split/merge, command profiles, entry/bookmark/search/property/FTP dialogs; signing/archive managers, Open With, hardening, nine-patch and log-injection dialogs; Jiagu dump/unpack dialogs; InstallInfo comparison sheet; AppDetails dialog; SignatureInfo dialog (current slice) | Runtime review of compile-only migrations; natural-sort preview/execution, clone/signing appearance, Open With customizer/small-width and drawer gestures; Jiagu unpack message dialogs on a crafted protected APK |
 | D — tools/databases | DatabaseOpen and SQLite/H2/Realm/key-value dialog/field migrations; Realm/H2/key-value app-font chrome; SQLite schema font/targets; SQLite viewer font/search/targets; SQLite query font/action targets; SetEdit dialogs and Logcat Settings dialog; StorageManager delete dialogs and page/cache chrome; PartitionDumper dialogs; Logcat page chrome; SetEdit page chrome; StorageManager auto-clear progress dialog; PartitionDumper dump/flash flows; PartitionDumper dump-confirmation picker flow; KV viewer page/dialog chrome and restoration; H2 viewer page/dialog chrome and restoration; Realm viewer page/dialog chrome and restoration; SQLite viewer page/dialog chrome and restoration; PartitionDumper flash image-picker flow (current slice) | — |
@@ -178,25 +178,24 @@ selection/drafts and save/discard behavior. Do not claim unexecuted matrix cover
 
 ## 5. Latest checkpoint
 
-Current slice: SignatureInfo dialog. Earlier AppDetails, InstallInfo, Frida
-gadget/module, FlutterTools, BootInspect/Payload, DexTools, Jiagu,
-PartitionDumper flash-picker, SQLite/Realm/H2/KV viewer, SetEdit/Logcat page
-and StorageManager checkpoints are preserved in Git history, as is the
+Current slice: ErrorUtil shared dialogs. Earlier SignatureInfo, AppDetails,
+InstallInfo, Frida gadget/module, FlutterTools, BootInspect/Payload, DexTools,
+Jiagu, PartitionDumper flash-picker, SQLite/Realm/H2/KV viewer, SetEdit/Logcat
+page and StorageManager checkpoints are preserved in Git history, as is the
 SetEdit/Logcat-dialog checkpoint in commit `540ec5a4`.
 
 - Build: `.\gradlew.bat :app:assembleLiteDebug :app:assembleLiteDebugAndroidTest -PeditorRegressionBuild --console=plain` — exit 0, **BUILD SUCCESSFUL in 6s** (169 actionable tasks; 8 executed).
-- API 31 (`medium_phone_2(AVD) - 12`): `.\gradlew.bat :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.apk.SignatureInfoDialogsInstrumentedTest" --console=plain` — exit 0, **2 tests passed, 0 failures, 0 skipped** (build successful in 39s). Report: `app/build/reports/androidTests/connected/debug/flavors/lite/io.github.abdurazaaqmohammed.feature.apk.SignatureInfoDialogsInstrumentedTest.html`.
+- API 31 (`medium_phone_2(AVD) - 12`): `.\gradlew.bat :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.util.misc.ErrorUtilDialogsInstrumentedTest" --console=plain` — exit 0, **1 test passed, 0 failures, 0 skipped** (build successful in 52s). Report: `app/build/reports/androidTests/connected/debug/flavors/lite/io.github.abdurazaaqmohammed.util.misc.ErrorUtilDialogsInstrumentedTest.html`.
 - Verified app/test APK IDs are `io.github.abdurazaaqmohammed.MPManager.editorregression` and `io.github.abdurazaaqmohammed.MPManager.editorregression.test`. `git diff --check` passed.
 
-Coverage verifies SignatureInfoDialog across light/dark/black themes with
-default and bundled app fonts over the regression package's own signed APK:
-file/scheme/status rows, certificate owner and MD5/SHA rows, colon/case
-format switches reformatting digests live at 48dp targets, and shared dialog
-font chrome. A missing file opens the empty-signature sheet (no-certificates
-row) instead of the error branch, which analyze() does not reach for missing
-files. Both dialog sites now use `BaseDialog` with builder-context content,
-`DialogUtil.showHorizontal` and shared font treatment; label/value rows and
-switch labels receive app font. Copy actions were not invoked; accents/theme
+Coverage verifies both ErrorUtil variants across light/dark/black themes with
+default and bundled app fonts: the String-message dialog (exact body, Copy
+log evidenced by its toast since this emulator returns null clipboard reads)
+and the Throwable dialog (exception-string title, stack-trace message with
+version line, black surface under the black theme), each with shared dialog
+font chrome and 48dp actions. Both sites now use `BaseDialog` with
+`DialogUtil.showHorizontal` instead of the DialogUtil instance builder, so
+every existing ErrorUtil caller inherits the consistent chrome. Accents/theme
 packs/system theme, large-font, narrow/landscape, IME, RTL and real TalkBack
 acceptance remain outside this slice.
 

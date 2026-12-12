@@ -1,6 +1,8 @@
 package io.github.abdurazaaqmohammed.util.misc;
 
 import io.github.abdurazaaqmohammed.util.misc.AppLogs;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 
 import static io.github.abdurazaaqmohammed.util.io.FileUtils.doesNotHaveStoragePerm;
@@ -29,11 +31,20 @@ public class ErrorUtil {
     }
 
     public void showError(String s) {
-        MaterialAlertDialogBuilder b = dialogUtil.getDialogBuilder()
+        MaterialAlertDialogBuilder b = BaseDialog.builder(context)
                 .setMessage(s)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setNeutralButton(R.string.copy_log, (dialog, which) -> copyText(s));
-        AppExecutors.runOnUiIfAlive(context, b::show);
+        AppExecutors.runOnUiIfAlive(context, () -> applyDialogChrome(DialogUtil.showHorizontal(b)));
+    }
+
+    private static void applyDialogChrome(androidx.appcompat.app.AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL));
     }
 
     public void showError(Throwable e) {
@@ -53,11 +64,10 @@ public class ErrorUtil {
             currentVer = "1.0";
         }
         stackTrace.append(currentVer).append('\n').append("Storage permission granted: ").append(!doesNotHaveStoragePerm(context));
-        MaterialAlertDialogBuilder b = dialogUtil.getDialogBuilder()
+        MaterialAlertDialogBuilder b = BaseDialog.builder(context)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setNeutralButton(android.R.string.copy, (dialog, which) -> copyText(stackTrace));
-        AppExecutors.runOnUiIfAlive(context, () -> {
-            (b.setTitle(mainErr).setMessage(stackTrace)).show();
-        });
+        AppExecutors.runOnUiIfAlive(context, () -> applyDialogChrome(
+                DialogUtil.showHorizontal(b.setTitle(mainErr).setMessage(stackTrace))));
     }
 }
