@@ -98,10 +98,10 @@ public class RiveViewerActivity extends BaseActivity {
         final boolean stateMachine;
         final String label;
 
-        Content(String name, boolean stateMachine) {
+        Content(String name, boolean stateMachine, String label) {
             this.name = name;
             this.stateMachine = stateMachine;
-            this.label = (stateMachine ? "State machine · " : "Animation · ") + name;
+            this.label = label;
         }
     }
 
@@ -203,10 +203,12 @@ public class RiveViewerActivity extends BaseActivity {
                         Artboard artboard = result.file.artboard(artboardName);
                         List<Content> list = new ArrayList<>();
                         for (String machine : artboard.getStateMachineNames()) {
-                            list.add(new Content(machine, true));
+                            list.add(new Content(machine, true,
+                                    getString(R.string.rive_state_machine_label, machine)));
                         }
                         for (String animation : artboard.getAnimationNames()) {
-                            list.add(new Content(animation, false));
+                            list.add(new Content(animation, false,
+                                    getString(R.string.rive_animation_label, animation)));
                         }
                         result.content.put(artboardName, list);
                     }
