@@ -2,8 +2,12 @@ package io.github.abdurazaaqmohammed.feature.files;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -29,7 +33,7 @@ public final class AxmlStringPoolPatcher {
     private static final int TYPE_ATTRIBUTE = 0x02;
     private static final int TYPE_COLOR_MIN = 0x1c;
     private static final int TYPE_COLOR_MAX = 0x1f;
-    private static final int MAX_DOC_BYTES = 16 * 1024 * 1024;
+    static final int MAX_DOC_BYTES = 16 * 1024 * 1024;
 
     private AxmlStringPoolPatcher() {
     }
@@ -75,9 +79,12 @@ public final class AxmlStringPoolPatcher {
         int dataEnd = (stylesStart > 0 && stylesStart <= poolSize ? stylesStart : poolSize)
                 - stringsStart;
         if (dataEnd < 0) return null;
-        List<Integer> boundaries = new ArrayList<>(stringCount);
-        for (int i = 0; i < stringCount; i++) boundaries.add(offsets[i]);
-        boundaries.sort(Integer::compareTo);
+        // Boundaries must be the distinct offsets: a repeated offset is a
+        // second index into the same inline entry, so the next boundary for
+        // it is the next distinct offset, never the duplicate itself.
+        TreeSet<Integer> distinctOffsets = new TreeSet<>();
+        for (int offset : offsets) distinctOffsets.add(offset);
+        List<Integer> boundaries = new ArrayList<>(distinctOffsets);
 
         Pattern pattern = null;
         String normFind = null;
@@ -96,17 +103,32 @@ public final class AxmlStringPoolPatcher {
                 ? AxmlBulkReplaceEngine.parseColor(find) : null;
 
         List<byte[]> entries = new ArrayList<>(stringCount);
+        // Duplicate offsets are indices into one inline entry. Parse and
+        // transform each distinct offset once; every index sharing it reuses
+        // the same entry bytes (verbatim when untouched), so duplicates can
+        // neither truncate each other nor diverge.
+        Map<Integer, byte[]> entryByOffset = new LinkedHashMap<>();
         int replacements = 0;
         for (int i = 0; i < stringCount; i++) {
+            byte[] shared = entryByOffset.get(offsets[i]);
+            if (shared != null) {
+                entries.add(shared);
+                continue;
+            }
+            byte[] entry;
             int relativeEnd = nextBoundary(boundaries, offsets[i], dataEnd);
             if (relativeEnd <= offsets[i]) {
-                entries.add(new byte[0]);
+                entry = new byte[0];
+                entryByOffset.put(offsets[i], entry);
+                entries.add(entry);
                 continue;
             }
             int start = stringsStart + offsets[i];
             int end = stringsStart + relativeEnd;
             if (start < 0 || end > poolSize) {
-                entries.add(new byte[0]);
+                entry = new byte[0];
+                entryByOffset.put(offsets[i], entry);
+                entries.add(entry);
                 continue;
             }
             String value;
@@ -120,14 +142,15 @@ public final class AxmlStringPoolPatcher {
                     pattern, normFind, targetId, targetColor);
             if (replaced != null && !replaced.equals(value)) {
                 replacements++;
-                entries.add(utf8 ? encodeUtf8(replaced) : encodeUtf16(replaced));
+                entry = utf8 ? encodeUtf8(replaced) : encodeUtf16(replaced);
             } else {
                 // Reuse the original bytes verbatim so untouched strings keep
                 // their exact encoding, including non-MUTF-8 edge cases.
-                byte[] original = new byte[end - start];
-                System.arraycopy(doc, pool + start, original, 0, original.length);
-                entries.add(original);
+                entry = new byte[end - start];
+                System.arraycopy(doc, pool + start, entry, 0, entry.length);
             }
+            entryByOffset.put(offsets[i], entry);
+            entries.add(entry);
         }
 
         byte[] newPool = buildPool(doc, pool, headerSize, stringCount, styleCount,
@@ -264,10 +287,19 @@ public final class AxmlStringPoolPatcher {
             List<byte[]> entries, boolean utf8) {
         int offsetTable = headerSize + (stringCount + styleCount) * 4;
         int[] newOffsets = new int[stringCount];
+        // Indices that shared one source entry (same byte[] instance from
+        // replace()) keep sharing one inline entry in the rebuilt pool.
+        Map<byte[], Integer> offsetByEntry = new IdentityHashMap<>();
         int dataLength = 0;
         for (int i = 0; i < stringCount; i++) {
-            newOffsets[i] = dataLength;
-            dataLength += entries.get(i).length;
+            Integer known = offsetByEntry.get(entries.get(i));
+            if (known != null) {
+                newOffsets[i] = known;
+            } else {
+                newOffsets[i] = dataLength;
+                offsetByEntry.put(entries.get(i), dataLength);
+                dataLength += entries.get(i).length;
+            }
         }
         int newStylesStart = 0;
         byte[] styleData = null;
@@ -299,7 +331,9 @@ public final class AxmlStringPoolPatcher {
             cursor += 4;
         }
         int dataAt = offsetTable;
+        Map<byte[], Boolean> written = new IdentityHashMap<>();
         for (byte[] entry : entries) {
+            if (written.put(entry, Boolean.TRUE) != null) continue;
             System.arraycopy(entry, 0, poolBytes, dataAt, entry.length);
             dataAt += entry.length;
         }
@@ -341,10 +375,23 @@ public final class AxmlStringPoolPatcher {
     }
 
     private static String decodeUtf16(byte[] data, int from, int to) {
-        int len = u16(data, from);
-        if (from + 2 + len * 2 > to) len = Math.max(0, (to - from - 2) / 2);
+        // Android UTF-16 pool lengths >= 0x8000 use two units: the first
+        // carries flag 0x8000 plus the high bits, the second the low bits.
+        int first = u16(data, from);
+        int len;
+        int pos;
+        if ((first & 0x8000) != 0) {
+            if (from + 4 > to) throw new IllegalArgumentException("bad utf16 pool entry");
+            len = ((first & 0x7fff) << 16) | u16(data, from + 2);
+            pos = from + 4;
+        } else {
+            len = first;
+            pos = from + 2;
+        }
+        if (len < 0 || pos + (long) len * 2 > to) {
+            len = Math.max(0, (to - pos) / 2);
+        }
         char[] chars = new char[len];
-        int pos = from + 2;
         for (int i = 0; i < len; i++) {
             chars[i] = (char) u16(data, pos);
             pos += 2;
@@ -385,7 +432,6 @@ public final class AxmlStringPoolPatcher {
     }
 
     private static byte[] encodeUtf16(String value) {
-        if (value.length() > 0xffff) throw new IllegalArgumentException("string too long");
         ByteArrayOutputStream out = new ByteArrayOutputStream(value.length() * 2 + 4);
         writeLength16(out, value.length());
         for (int i = 0; i < value.length(); i++) {
@@ -408,6 +454,11 @@ public final class AxmlStringPoolPatcher {
     }
 
     private static void writeLength16(ByteArrayOutputStream out, int len) {
+        if (len >= 0x8000) {
+            int high = 0x8000 | (len >> 16);
+            out.write(high & 0xff);
+            out.write((high >> 8) & 0xff);
+        }
         out.write(len & 0xff);
         out.write((len >> 8) & 0xff);
     }
