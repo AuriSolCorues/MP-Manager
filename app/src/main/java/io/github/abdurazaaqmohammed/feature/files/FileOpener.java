@@ -1581,7 +1581,8 @@ public class FileOpener {
                             try { cleanupCopy.delete(); } catch (Exception ignored) {}
                         });
                 handedOff = true;
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                new ErrorUtil(context).showError(e);
             } finally {
                 if (!handedOff && fallbackCopy != null) {
                     try { fallbackCopy.delete(); } catch (Exception ignored) {}
