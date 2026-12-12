@@ -131,8 +131,9 @@ public class AppOpsEngine {
                     break;
                 }
                 case SHIZUKU: {
-                    PrivilegeManager.shizuku().warmUp(context);
-                    ShellSession.Result r = PrivilegeManager.shizuku().exec(cmd, timeoutSeconds);
+                    ShellSession session = PrivilegeManager.shizukuExplicit();
+                    session.warmUp(context);
+                    ShellSession.Result r = session.exec(cmd, timeoutSeconds);
                     result = new ShellSession.ShellResult(r.exitCode, r.stdout, r.stderr);
                     break;
                 }

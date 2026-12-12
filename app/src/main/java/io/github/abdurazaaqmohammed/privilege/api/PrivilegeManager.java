@@ -16,6 +16,7 @@ import android.content.Intent;
 import android.content.pm.PackageInstaller;
 
 import io.github.abdurazaaqmohammed.privilege.backend.FallbackBackend;
+import io.github.abdurazaaqmohammed.privilege.backend.ShizukuBackend;
 import io.github.abdurazaaqmohammed.privilege.internal.Registry;
 import io.github.abdurazaaqmohammed.privilege.spi.Capability;
 import io.github.abdurazaaqmohammed.privilege.spi.PrivilegeBackend;
@@ -216,6 +217,9 @@ public final class PrivilegeManager {
     public static ShellSession shizuku() {
         return shell();
     }
+
+    /** Explicit Shizuku session, bypassing routed {@link #shell()} priority (which may be Root/Dhizuku). */
+    public static ShellSession shizukuExplicit() { return ShizukuBackend.get().openShell(); }
 
     public static FileOpsSession fileOps(Context context) {
         return new LegacyFileOpsSession(context);

@@ -3,6 +3,7 @@ package io.github.abdurazaaqmohammed.privilege.internal;
 import io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs;
 import io.github.abdurazaaqmohammed.data.prefs.WorkingModePrefs;
 import io.github.abdurazaaqmohammed.privilege.api.FileOpsSession.CopyOp;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.privilege.api.ShellSession.ShellResult;
 import io.github.abdurazaaqmohammed.privilege.internal.PrivilegedInstaller;
 
@@ -96,6 +97,7 @@ public class RootManager {
             NativeRootManager.resetServe();
             rootAvailable = null;
         }
+        PrivilegeManager.invalidateRouting();
         notifyDocumentRootsChanged();
     }
 
@@ -206,6 +208,7 @@ public class RootManager {
         rootAvailable = null;
         queryShell.reset();
         NativeRootManager.resetServe();
+        PrivilegeManager.invalidateRouting();
         notifyDocumentRootsChanged();
     }
 

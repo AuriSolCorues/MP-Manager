@@ -273,10 +273,6 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
         if (!virtualOriginResolved && !(current instanceof SafFile)) {
             PrivilegeManager.Backend backend = PrivilegeManager.Files.fileBackend(context);
             boolean rootBrowse = backend == PrivilegeManager.Backend.ROOT;
-            boolean targetCanRead = false;
-            try {
-                targetCanRead = target.canRead();
-            } catch (Exception ignored) {}
             String targetPath = target.getAbsolutePath();
             // Android/data, Android/obb and Android/media are traverse-only
             // under scoped storage: File.canRead() is always false for them,
@@ -290,6 +286,21 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
             boolean shizukuAllowed = backend == PrivilegeManager.Backend.SHIZUKU
                     && PathGuards.isShizukuUpTarget(targetPathForGuard,
                             PrivilegeManager.Shizuku.isAllowed(targetPathForGuard));
+            // canRead() is a FUSE stat on privileged backends and its result
+            // is ignored by canStepUpTo exactly when rootBrowse, loaderListable,
+            // or (shizukuAllowed && target != "/storage") — skip the call there
+            // ("/storage" is the one target where the guard does consult it).
+            boolean targetCanRead;
+            if (rootBrowse || loaderListable
+                    || (shizukuAllowed && !"/storage".equals(PathGuards.normalizePath(targetPathForGuard)))) {
+                targetCanRead = true;
+            } else {
+                boolean canRead = false;
+                try {
+                    canRead = target.canRead();
+                } catch (Exception ignored) {}
+                targetCanRead = canRead;
+            }
             String currentPath = current != null ? current.getAbsolutePath() : null;
             if (!PathGuards.canStepUpTo(currentPath, targetPathForGuard,
                     rootBrowse, targetCanRead || loaderListable, shizukuAllowed)) {
@@ -862,7 +873,10 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
         boolean isHidden = false;
         if (position > 0) {
             if (file != null) {
-                isHidden = file.getName().startsWith(".") || file.isHidden() || listPrefs.manuallyHidden().contains(file.getPath());
+                // Name check covers File/RootFile/ShizukuFile isHidden() (all
+                // name-based); SafFile.isHidden() is always false. Dropping
+                // the call avoids a redundant per-row check.
+                isHidden = file.getName().startsWith(".") || listPrefs.manuallyHidden().contains(file.getPath());
             } else if (entry != null) {
                 isHidden = entry.getName().startsWith(".") || listPrefs.manuallyHidden().contains(entry.getFullPath());
             }

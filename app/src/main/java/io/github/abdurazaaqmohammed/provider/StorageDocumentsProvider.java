@@ -96,7 +96,8 @@ public class StorageDocumentsProvider extends DocumentsProvider {
                 if ("su_command".equals(key)) {
                     PrivilegeManager.Root.refreshRootCache(getContext());
                 }
-                if ("working_mode".equals(key) || "root_file_ops".equals(key)
+                if ("working_mode".equals(key) || "root_channel_enabled".equals(key)
+                        || "shizuku_channel_enabled".equals(key) || "root_file_ops".equals(key)
                         || "shizuku_file_ops".equals(key) || "su_command".equals(key)) {
                     notifyRootsChanged();
                 }

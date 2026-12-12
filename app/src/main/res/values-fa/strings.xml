@@ -1941,7 +1941,6 @@
     <string name="shizuku_ready">شیزوکو متصل شد</string>
     <string name="shizuku_running_no_perm">شیزوکو در حال اجرا، مجوز از دست رفته است</string>
     <string name="shizuku_silent_install">نصب بی‌صدا با Shizuku</string>
-    <string name="shizuku_unsupported">شیزوکو به اندروید ۶ و بالاتر نیاز دارد</string>
 
     <string name="shorts">کوتاه</string>
     <string name="show_bookmarks_sidebar">نمایش نشانک‌ها در نوار کناری</string>

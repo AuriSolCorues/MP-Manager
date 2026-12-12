@@ -638,7 +638,6 @@
     <string name="shizuku_not_running">Shizuku не запущен</string>
     <string name="shizuku_running_no_perm">Shizuku запущен, нет разрешения</string>
     <string name="shizuku_ready">Shizuku подключён</string>
-    <string name="shizuku_unsupported">Для Shizuku нужен Android 6+</string>
     <string name="grant_shizuku">Выдать разрешение Shizuku</string>
     <string name="shizuku_file_operations">Файловые операции Shizuku (Android/data, obb, media)</string>
     <string name="su_command">Команда Root (su) · пусто = авто (su)</string>

@@ -761,7 +761,6 @@
     <string name="shizuku_not_running">شيزوكو لا يعمل</string>
     <string name="shizuku_running_no_perm">شيزوكو يعمل، والإذن مفقود</string>
     <string name="shizuku_ready">شيزوكو متصل</string>
-    <string name="shizuku_unsupported">يتطلب شيزوكو أندرويد 6+</string>
     <string name="grant_shizuku">منح إذن شيزوكو</string>
     <string name="shizuku_file_operations">عمليات الملفات عبر شيزوكو (Android/data, obb, media)</string>
     <string name="su_command">أمر الروت (su) · فارغ = تلقائي (su)</string>

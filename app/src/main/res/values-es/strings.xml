@@ -676,7 +676,6 @@ Layout Inspector
     <string name="shizuku_not_running">Shizuku no está en ejecución</string>
     <string name="shizuku_running_no_perm">Shizuku en ejecución, falta permiso</string>
     <string name="shizuku_ready">Shizuku conectado</string>
-    <string name="shizuku_unsupported">Shizuku necesita Android 6+</string>
     <string name="grant_shizuku">Conceder permiso de Shizuku</string>
     <string name="shizuku_file_operations">Operaciones de archivos con Shizuku (Android/data, obb, media)</string>
     <string name="su_command">Comando Root (su) · vacío = auto (su)</string>

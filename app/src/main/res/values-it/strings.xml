@@ -825,7 +825,6 @@
 <string name="shizuku_not_running">Shizuku non in esecuzione</string>
 <string name="shizuku_running_no_perm">Shizuku in esecuzione, autorizzazione mancante</string>
 <string name="shizuku_ready">Shizuku connesso</string>
-<string name="shizuku_unsupported">Shizuku richiede Android 6+</string>
 <string name="grant_shizuku">Concedi l\'autorizzazione Shizuku</string>
 <string name="grant_dhizuku">Concedi l\'autorizzazione Dhizuku</string>
 <string name="dhizuku_pending">Autorizzazione Dhizuku non concessa</string>

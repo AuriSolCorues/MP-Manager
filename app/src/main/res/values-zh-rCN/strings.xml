@@ -733,7 +733,6 @@ Layout Inspector
     <string name="shizuku_not_running">Shizuku 未运行</string>
     <string name="shizuku_running_no_perm">Shizuku 正在运行，缺少权限</string>
     <string name="shizuku_ready">Shizuku 已连接</string>
-    <string name="shizuku_unsupported">Shizuku 需要 Android 6+</string>
     <string name="grant_shizuku">授予 Shizuku 权限</string>
     <string name="grant_dhizuku">授予 Dhizuku 权限</string>
     <string name="dhizuku_pending">Dhizuku 权限未授予</string>

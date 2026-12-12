@@ -1156,12 +1156,7 @@ public final class AccessManager {
         // Per-channel decision, not the derived legacy mode: root and
         // Shizuku coexist, and either one with its file-ops preference on
         // is enough. The Dhizuku device-owner shell cannot do file ops.
-        if (PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.ROOT)) {
-            RootManager rm = RootManager.getInstance(context);
-            if (rm.isRootAvailableCached()) return rootOpsEnabled(context);
-            SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
-            if (prefs.getBoolean("root_file_ops", !prefs.contains("root_file_ops"))) return true;
-        }
+        if (rootOpsEnabled(context)) return true;
         if (PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.SHIZUKU)) {
             SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
             if (prefs.getBoolean("shizuku_file_ops", false)) return true;

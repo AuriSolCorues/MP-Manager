@@ -806,7 +806,6 @@
     <string name="shizuku_not_running">Shizuku tidak berjalan</string>
     <string name="shizuku_running_no_perm">Shizuku berjalan, izin tidak ada</string>
     <string name="shizuku_ready">Shizuku terhubung</string>
-    <string name="shizuku_unsupported">Shizuku membutuhkan Android 6+</string>
     <string name="grant_shizuku">Berikan izin Shizuku</string>
     <string name="shizuku_file_operations">Operasi berkas Shizuku (Android/data, obb, media)</string>
     <string name="su_command">Perintah root (su) · kosong = otomatis (su)</string>
