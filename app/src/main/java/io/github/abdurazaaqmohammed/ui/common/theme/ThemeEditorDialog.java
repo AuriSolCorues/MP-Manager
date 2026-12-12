@@ -1091,6 +1091,7 @@ public final class ThemeEditorDialog {
                 case "apk": return FileIconSpec.APK;
                 case "image": return FileIconSpec.IMAGE;
                 case "video": return FileIconSpec.VIDEO;
+                case "rive": return FileIconSpec.RIVE;
                 case "audio": return FileIconSpec.AUDIO;
                 case "arsc": return FileIconSpec.ARSC;
                 case "dex": return FileIconSpec.DEX;
