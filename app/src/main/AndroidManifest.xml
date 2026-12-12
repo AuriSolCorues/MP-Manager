@@ -78,6 +78,9 @@
     </queries>
 
         <application
+            android:allowBackup="true"
+            android:backupAgent="io.github.abdurazaaqmohammed.util.misc.MpBackupAgent"
+            android:fullBackupOnly="true"
             android:fullBackupContent="@xml/network_backup_rules"
             android:dataExtractionRules="@xml/network_data_extraction_rules"
             android:usesCleartextTraffic="true"

@@ -79,6 +79,7 @@ public final class SettingsBackupHelper {
     public static boolean isExcludedPrefFile(String name) {
         if (name == null || name.isEmpty()) return true;
         return INTERNAL_STATE_PREF.equals(name)
+                || "network_profiles".equals(name)
                 || name.startsWith("androidx.")
                 || name.startsWith("com.google.")
                 || name.startsWith("WebView")
@@ -288,12 +289,16 @@ public final class SettingsBackupHelper {
         JSONObject prefsObj = root.getJSONObject("shared_preferences");
         SettingsAutoBackupManager.beginSuppress();
         try {
+            Set<String> importedNamedPrefs = new HashSet<>();
             Iterator<String> prefKeys = prefsObj.keys();
             while (prefKeys.hasNext()) {
                 String prefName = prefKeys.next();
                 if (isExcludedPrefFile(prefName)) continue;
 
                 boolean isDefault = isDefaultPrefKey(prefName, defaultPrefName);
+                if (!isDefault) {
+                    importedNamedPrefs.add(prefName);
+                }
                 JSONObject singlePref = prefsObj.getJSONObject(prefName);
                 SharedPreferences sp = isDefault
                         ? PreferenceManager.getDefaultSharedPreferences(context)
@@ -338,6 +343,17 @@ public final class SettingsBackupHelper {
                     }
                 }
                 editor.commit();
+            }
+            for (String existingPref : discoverAllPrefNames(context, defaultPrefName)) {
+                if (defaultPrefName.equals(existingPref) || isExcludedPrefFile(existingPref)) {
+                    continue;
+                }
+                if (!importedNamedPrefs.contains(existingPref)) {
+                    SharedPreferences existingSp = context.getSharedPreferences(existingPref, Context.MODE_PRIVATE);
+                    if (!existingSp.getAll().isEmpty()) {
+                        existingSp.edit().clear().commit();
+                    }
+                }
             }
         } finally {
             SettingsAutoBackupManager.endSuppress();

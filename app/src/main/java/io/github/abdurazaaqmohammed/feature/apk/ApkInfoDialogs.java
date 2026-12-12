@@ -10,6 +10,7 @@ import io.github.abdurazaaqmohammed.feature.apk.ApkOverlayTools;
 import io.github.abdurazaaqmohammed.feature.apk.ApkSignatureTools;
 import io.github.abdurazaaqmohammed.feature.apk.JiaguUnpackDialog;
 import io.github.abdurazaaqmohammed.feature.apk.SignatureInfoDialog;
+import io.github.abdurazaaqmohammed.feature.apk.privacy.PrivacyAuditDialog;
 import io.github.abdurazaaqmohammed.feature.apk.loginjection.LogInjectionDialog;
 
 import io.github.abdurazaaqmohammed.feature.apk.ApkDeepOptimizer;
@@ -1163,6 +1164,8 @@ public class ApkInfoDialogs {
             showLibPatcherDialog(file, fileName);
         } else if (ApkMoreMenuOrder.JIAGU.equals(actionId)) {
             JiaguUnpackDialog.show(context, file);
+        } else if (ApkMoreMenuOrder.PRIVACY.equals(actionId)) {
+            PrivacyAuditDialog.showForApk(context, file, fileName);
         } else {
             // Check plugin APK actions
             for (ApkMoreAction ext : ExtensionRegistry.apkActions()) {
@@ -1284,7 +1287,8 @@ public class ApkInfoDialogs {
                                                     context.refreshAllPanes();
                                                 }
                                             }
-                                        } catch (Exception ignored) {
+                                        } catch (Exception e) {
+                                            new ErrorUtil(context).showError(e);
                                         } finally {
                                             try { staged.delete(); } catch (Exception ignored) {
                                             }
@@ -1838,10 +1842,14 @@ public class ApkInfoDialogs {
                 AppExecutors.runOnUiIfAlive(context, () -> {
                     if (!ad.isShowing()) return;
                     ad.dismiss();
-                    Uri uri = FileProvider.getUriForFile(context, "io.github.abdurazaaqmohammed.MPManager.provider", file);
-                    context.startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW)
-                            .setDataAndType(uri, context.getContentResolver().getType(uri))
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Open " + fileName));
+                    try {
+                        Uri uri = FileProvider.getUriForFile(context, "io.github.abdurazaaqmohammed.MPManager.provider", file);
+                        context.startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW)
+                                .setDataAndType(uri, context.getContentResolver().getType(uri))
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Open " + fileName));
+                    } catch (Exception e) {
+                        new ErrorUtil(context).showError(e);
+                    }
                 });
             }
         });

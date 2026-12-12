@@ -6,6 +6,7 @@ import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
 import io.github.abdurazaaqmohammed.feature.system.DeadManProtectedRulesDialog;
 import io.github.abdurazaaqmohammed.privilege.api.DeadManProtectionManager;
 import io.github.abdurazaaqmohammed.feature.apk.InstallerConfig;
+import io.github.abdurazaaqmohammed.util.misc.MpBackupAgent;
 import io.github.abdurazaaqmohammed.util.misc.SettingsAutoBackupManager;
 import io.github.abdurazaaqmohammed.util.misc.SettingsBackupHelper;
 import io.github.abdurazaaqmohammed.ui.main.SignatureKeyDialog;
@@ -495,6 +496,14 @@ public class SettingsController {
             autoBackupSwitch.setChecked(SettingsAutoBackupManager.isAutoBackupEnabled(activity));
             autoBackupSwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
                     SettingsAutoBackupManager.setAutoBackupEnabled(activity, isChecked));
+        }
+
+        CompoundButton cloudBackupSwitch = settingsDialog.findViewById(R.id.cloudBackupSettingsSwitch);
+        if (cloudBackupSwitch != null) {
+            cloudBackupSwitch.setOnCheckedChangeListener(null);
+            cloudBackupSwitch.setChecked(MpBackupAgent.isCloudBackupEnabled(activity));
+            cloudBackupSwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
+                    MpBackupAgent.setCloudBackupEnabled(activity, isChecked));
         }
 
         View btnExport = settingsDialog.findViewById(R.id.btn_export_settings);
@@ -2272,8 +2281,10 @@ public class SettingsController {
                 AppExecutors.io().execute(() -> {
                     try {
                         String restoredLocales = SettingsBackupHelper.importFromFileReturningLocales(activity, source);
+                        SettingsAutoBackupManager.onAppPathDirChanged(activity);
                         AppExecutors.runOnUiIfAlive(activity, () -> {
                             Extensions.showMessage(activity, activity.getString(R.string.settings_imported));
+                            updateAutoBackupPathText();
                             refreshTheme();
                             AppFont.invalidate();
                             refreshFileLists();

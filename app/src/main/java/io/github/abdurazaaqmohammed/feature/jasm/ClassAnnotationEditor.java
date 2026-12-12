@@ -264,7 +264,7 @@ public final class ClassAnnotationEditor {
             if (current instanceof Float) return Float.parseFloat(value);
             if (current instanceof Double) return Double.parseDouble(value);
             if (current instanceof String) {
-                if (!value.startsWith("\"") || !value.endsWith("\"")) {
+                if (value.length() < 2 || !value.startsWith("\"") || !value.endsWith("\"")) {
                     throw new IllegalArgumentException("string must be quoted");
                 }
                 return parseQuoted(value);
@@ -273,22 +273,53 @@ public final class ClassAnnotationEditor {
                 if (!value.startsWith("type(") || !value.endsWith(")")) {
                     throw new IllegalArgumentException("type must be type(descriptor)");
                 }
-                return Type.getType(value.substring(5, value.length() - 1));
+                String desc = value.substring(5, value.length() - 1).trim();
+                if (!isValidClassTypeDescriptor(desc)) {
+                    throw new IllegalArgumentException("invalid type descriptor: " + desc);
+                }
+                return Type.getType(desc);
             }
-        } catch (IllegalArgumentException e) {
+        } catch (RuntimeException e) {
             throw new IOException("Bad " + current.getClass().getSimpleName() + " value: "
                     + e.getMessage());
         }
         throw new IOException("This element kind is not editable here.");
     }
 
+    private static boolean isValidClassTypeDescriptor(String desc) {
+        if (desc == null || desc.isEmpty()) return false;
+        int dims = 0;
+        while (dims < desc.length() && desc.charAt(dims) == '[') dims++;
+        if (dims > 255 || dims >= desc.length()) return false;
+        String elem = desc.substring(dims);
+        if (elem.length() == 1) {
+            char c = elem.charAt(0);
+            if (c == 'V') return dims == 0;
+            return "ZBCSIJFD".indexOf(c) >= 0;
+        }
+        if (!elem.startsWith("L") || !elem.endsWith(";") || elem.length() < 3) return false;
+        String internal = elem.substring(1, elem.length() - 1);
+        if (internal.startsWith("/") || internal.endsWith("/") || internal.contains("//")) return false;
+        for (int i = 0; i < internal.length(); i++) {
+            char c = internal.charAt(i);
+            if (c == ';' || c == '[' || c == '.' || c == '(' || c == ')' || Character.isWhitespace(c)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static String parseQuoted(String token) {
         StringBuilder sb = new StringBuilder(token.length());
-        for (int i = 1; i < token.length() - 1; i++) {
+        int limit = token.length() - 1;
+        for (int i = 1; i < limit; i++) {
             char c = token.charAt(i);
             if (c != '\\') {
                 sb.append(c);
                 continue;
+            }
+            if (i + 1 >= limit) {
+                throw new IllegalArgumentException("unterminated escape sequence");
             }
             char e = token.charAt(++i);
             switch (e) {
@@ -298,6 +329,9 @@ public final class ClassAnnotationEditor {
                 case 'r': sb.append('\r'); break;
                 case 't': sb.append('\t'); break;
                 case 'u':
+                    if (i + 5 > limit) {
+                        throw new IllegalArgumentException("incomplete unicode escape");
+                    }
                     sb.append((char) Integer.parseInt(token.substring(i + 1, i + 5), 16));
                     i += 4;
                     break;

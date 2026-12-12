@@ -662,7 +662,7 @@ public final class LogInjector {
         int entryExtra = entry ? 2 : 0;
         boolean staticMethod = (flagsOf(header) & 0x0008) != 0;
         List<Param> params = parameters(method.descriptor, staticMethod);
-        boolean logArgs = options.logArguments && !params.isEmpty();
+        boolean logArgs = entry && options.logArguments && !params.isEmpty();
         int argExtra = logArgs ? 4 : 0;
         char returnType = returnType(method.descriptor);
         String returnDesc = returnDescriptor(method.descriptor);
