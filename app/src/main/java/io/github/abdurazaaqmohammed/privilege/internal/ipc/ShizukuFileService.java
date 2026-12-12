@@ -576,17 +576,20 @@ public class ShizukuFileService extends IFileService.Stub {
                 return null;
             }
             android.system.StructStat effective = lst;
+            boolean brokenLink = false;
             if (isLink) {
                 try {
                     effective = android.system.Os.stat(k.getPath());
                     isDir = android.system.OsConstants.S_ISDIR(effective.st_mode);
                 } catch (Throwable ignored) {
-                    // Broken symlink: treat as non-directory with lstat metadata.
+                    // Broken symlink: non-directory with lstat metadata, but
+                    // length 0 (lstat st_size is the target-path length).
                     isDir = false;
+                    brokenLink = true;
                 }
             }
             long mtime = Math.max(0L, effective.st_mtime * 1000L);
-            long length = isDir ? 0L : Math.max(0L, effective.st_size);
+            long length = isDir || brokenLink ? 0L : Math.max(0L, effective.st_size);
             String modeStr = Integer.toOctalString(effective.st_mode & 07777);
             return name + "\037" + (isDir ? "1" : "0") + "\037"
                     + length + "\037"

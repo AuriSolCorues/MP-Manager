@@ -22,6 +22,7 @@ import io.github.abdurazaaqmohammed.privilege.spi.PrivilegeBackend;
 import io.github.abdurazaaqmohammed.privilege.spi.ShellCap;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.ParcelFileDescriptor;
 import java.io.File;
@@ -33,6 +34,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.preference.PreferenceManager;
 
 import io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs;
 import io.github.abdurazaaqmohammed.data.prefs.WorkingModePrefs;
@@ -55,6 +57,7 @@ import io.github.abdurazaaqmohammed.privilege.internal.RootPermissionHelper;
 import io.github.abdurazaaqmohammed.privilege.internal.RootStaging;
 import io.github.abdurazaaqmohammed.privilege.internal.ShizukuFile;
 import io.github.abdurazaaqmohammed.privilege.internal.ShizukuFileOps;
+import io.github.abdurazaaqmohammed.privilege.internal.ShizukuListingCache;
 import io.github.abdurazaaqmohammed.util.io.DirectoryStats;
 import io.github.abdurazaaqmohammed.privilege.api.FileOpsSession.CopyOp;
 
@@ -239,6 +242,42 @@ public final class PrivilegeManager {
             return Backend.NONE;
         }
 
+        /**
+         * Peek-only variant of {@link #fileBackend(Context)} for UI-thread
+         * callers: reads only cached tri-state availability (never execs
+         * {@code su}, never pings the Shizuku binder, never persists) plus
+         * the same channel/pref gates as AccessManager.fileBackend()
+         * (canUseRoot = rootOpsEnabled + root available;
+         * canUseShizuku = shizuku_file_ops + ready). ROOT needs the ROOT
+         * channel enabled, a TRUE root peek, and root file ops enabled
+         * (Root#isRootFileOpsEnabled mirrors AccessManager.rootOpsEnabled:
+         * ROOT channel + root mode + the root_file_ops pref, unset = on).
+         * SHIZUKU needs the SHIZUKU channel enabled, TRUE running and
+         * permission peeks, Shizuku mode, and the shizuku_file_ops pref.
+         * A null (unknown) peek yields NONE for this call only.
+         */
+        public static Backend fileBackendCached(Context context) {
+            if (context == null) return Backend.NONE;
+            try {
+                if (PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.ROOT)
+                        && Boolean.TRUE.equals(Root.peekRootAvailable(context))
+                        && Root.isRootFileOpsEnabled(context)) {
+                    return Backend.ROOT;
+                }
+                if (PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.SHIZUKU)
+                        && Boolean.TRUE.equals(Shizuku.peekRunningCached())
+                        && Boolean.TRUE.equals(Shizuku.peekPermissionCached())
+                        && Root.isShizukuMode(context)) {
+                    SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+                    if (prefs.getBoolean("shizuku_file_ops", false)) {
+                        return Backend.SHIZUKU;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            return Backend.NONE;
+        }
+
         public static boolean fileOpsOn(Context context) { return AccessManager.fileOpsOn(context); }
 
         public static boolean extractorOn(Context context) { return AccessManager.extractorOn(context); }
@@ -388,6 +427,8 @@ public final class PrivilegeManager {
         public static boolean isAllowed(String path) { return ShizukuManager.isAllowed(path); }
 
         public static boolean isTopLevel(String path) { return ShizukuManager.isTopLevel(path); }
+
+        public static void invalidateListingTree(String path) { ShizukuListingCache.invalidateTree(path); }
 
         public static boolean exists(Context context, String path) { return ShizukuManager.exists(context, path); }
 

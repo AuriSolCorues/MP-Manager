@@ -23,6 +23,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.privilege.api.ShellProgress;
 import io.github.abdurazaaqmohammed.util.text.ShellQuote;
 import rikka.shizuku.Shizuku;
@@ -59,11 +60,13 @@ public final class ShizukuShell {
                 Shizuku.addBinderReceivedListenerSticky(() -> {
                     Log.d(TAG, "binder received, granted=" + isGranted());
                     ShizukuManager.clearCachedState();
+                    PrivilegeManager.invalidateRouting();
                     notifyBinderCallbacks();
                 });
                 Shizuku.addBinderDeadListener(() -> {
                     Log.d(TAG, "binder dead");
                     ShizukuManager.clearCachedState();
+                    PrivilegeManager.invalidateRouting();
                     ShizukuListingCache.clearAll();
                     NativeRootManager.resetShizukuServe();
                     shutdownPool();

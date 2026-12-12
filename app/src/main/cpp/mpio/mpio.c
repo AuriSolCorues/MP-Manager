@@ -1262,7 +1262,7 @@ static int delete_deep_tree_iterative(int root_dfd, DeleteContext *ctx,
         }
 
         if (first_subdir != NULL) {
-            if (depth >= 65536) {
+            if (depth >= 4096) {
                 free(first_subdir);
                 saved_errno = ELOOP;
                 result = -1;

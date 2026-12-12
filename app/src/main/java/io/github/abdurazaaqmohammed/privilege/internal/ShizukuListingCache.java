@@ -101,26 +101,12 @@ public final class ShizukuListingCache {
             long now = clock.nowMs();
             synchronized (this) {
                 DirEntry entry = dirCache.get(key);
-                if (entry != null) {
-                    if (now >= entry.expiresAtMs) {
-                        dirCache.remove(key);
-                    } else {
-                        return entry.files.clone();
-                    }
+                if (entry == null) return null;
+                if (now >= entry.expiresAtMs) {
+                    dirCache.remove(key);
+                    return null;
                 }
-                // ShizukuFile extends File, so plain File[] callers can reuse a fresh S: entry.
-                if (!asShizukuFile) {
-                    String shizukuKey = dirKey(norm, true);
-                    DirEntry shizukuEntry = dirCache.get(shizukuKey);
-                    if (shizukuEntry != null) {
-                        if (now >= shizukuEntry.expiresAtMs) {
-                            dirCache.remove(shizukuKey);
-                        } else {
-                            return shizukuEntry.files.clone();
-                        }
-                    }
-                }
-                return null;
+                return entry.files.clone();
             }
         }
 

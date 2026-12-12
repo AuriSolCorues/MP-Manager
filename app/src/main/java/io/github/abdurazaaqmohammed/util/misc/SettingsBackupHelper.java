@@ -79,7 +79,6 @@ public final class SettingsBackupHelper {
     public static boolean isExcludedPrefFile(String name) {
         if (name == null || name.isEmpty()) return true;
         return INTERNAL_STATE_PREF.equals(name)
-                || "network_profiles".equals(name)
                 || name.startsWith("androidx.")
                 || name.startsWith("com.google.")
                 || name.startsWith("WebView")

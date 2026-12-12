@@ -700,7 +700,12 @@ public final class RecycleBin {
     private static boolean copyTree(File src, File dst, int depth) {
         try {
             if (depth > 128 || isSameOrDescendant(src, dst)) return false;
-            if (Files.isSymbolicLink(src.toPath())) return false;
+            if (Files.isSymbolicLink(src.toPath())) {
+                File parent = dst.getParentFile();
+                if (parent != null && !parent.isDirectory() && !parent.mkdirs()) return false;
+                Files.createSymbolicLink(dst.toPath(), Files.readSymbolicLink(src.toPath()));
+                return true;
+            }
             if (src.isDirectory()) {
                 File[] kids = src.listFiles();
                 if (kids == null) return false;

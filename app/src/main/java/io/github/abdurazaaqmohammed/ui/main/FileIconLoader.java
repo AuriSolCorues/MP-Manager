@@ -274,16 +274,17 @@ public class FileIconLoader {
         this.folderSizeMode = mode;
         boolean elevated = false;
         try {
-            elevated = !metadataOnly && PrivilegeManager.Files.fileOpsOnCached(context);
+            elevated = !metadataOnly
+                    && PrivilegeManager.Files.fileBackendCached(context) != PrivilegeManager.Backend.NONE;
         } catch (Exception ignored) {
         }
         this.elevatedFileOps = elevated;
-        // Ready checks use cached state so adapter creation on the UI thread never
+        // Ready checks are peek-only so adapter creation on the UI thread never
         // blocks on synchronous Binder IPC or su spawns.
         this.elevatedStatsAvailable = elevated
                 || (PrivilegeManager.Root.isRootMode(context)
                         && PrivilegeManager.Root.isRootAvailableCached(context))
-                || PrivilegeManager.Shizuku.readyCachedOrCheck();
+                || PrivilegeManager.Shizuku.hasPermissionCached();
         ensureCachedIcons(context, context.theme);
         this.loaderThemeVersion = iconThemeVersion;
     }
@@ -1153,10 +1154,13 @@ public class FileIconLoader {
                         break;
                     }
                 }
-                if (anyNeedsShizuku && PrivilegeManager.Native.isShizukuNativeReady(context)) {
+                if (anyNeedsShizuku
+                        && PrivilegeManager.Files.fileBackendCached(context) == PrivilegeManager.Backend.SHIZUKU
+                        && PrivilegeManager.Native.isShizukuNativeReady(context)) {
                     useNativeBatch = true;
                 }
             }
+            Map<String, Long> batchResolved = Collections.emptyMap();
             if (useNativeBatch) {
                 final Map<String, Long> uiBuffer = new HashMap<>();
                 final long[] lastFlushMs = {System.currentTimeMillis()};
@@ -1188,17 +1192,23 @@ public class FileIconLoader {
                 for (String f : batch.failed()) {
                     DirSizeCache.recordCooldown(f, DirSizeCache.COOLDOWN_ERROR_MS);
                 }
-                return;
+                if (batch.sizes() != null) batchResolved = batch.sizes();
+                if (batchResolved.keySet().containsAll(claimedPaths)) {
+                    return;
+                }
+                // Partial batch (some timed out / failed / missing): fall
+                // through to the fallback below for the unresolved paths
+                // instead of dropping them.
             }
 
             // Unrooted/fallback path: try parent tree once via Shizuku per parent across chunks,
             // then local stack walk for normal app-readable folders.
             Map<String, Long> resolved = new HashMap<>();
             List<File> remaining = new ArrayList<>();
-            boolean anyTreeRecorded = false;
             for (File d : claimed) {
                 if (cancelled) return;
                 String p = d.getAbsolutePath();
+                if (batchResolved.containsKey(p)) continue;
                 boolean needsShell = !isUserStorage(p)
                         || PrivilegeManager.Shizuku.isAndroidDataPath(p)
                         || !d.canRead();
@@ -1216,13 +1226,6 @@ public class FileIconLoader {
                 if (parent != null && queriedTreeParents.add(parent.getAbsolutePath())) {
                     Map<String, Long> tree = PrivilegeManager.Files.dirSizeTree(context, parent.getAbsolutePath());
                     if (tree != null && !tree.isEmpty()) {
-                        for (Map.Entry<String, Long> entry : tree.entrySet()) {
-                            Long bytes = entry.getValue();
-                            if (bytes != null && bytes >= 0L) {
-                                DirSizeCache.record(new File(entry.getKey()), bytes);
-                                anyTreeRecorded = true;
-                            }
-                        }
                         resolved.putAll(tree);
                         postApplyFolderSizes(tree);
                     }
@@ -1236,9 +1239,6 @@ public class FileIconLoader {
                         remaining.add(d);
                     }
                 }
-            }
-            if (anyTreeRecorded) {
-                DirSizeCache.scheduleSave();
             }
             for (File d : remaining) {
                 if (cancelled) return;

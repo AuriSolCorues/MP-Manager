@@ -146,15 +146,6 @@ public final class ShizukuManager {
         cachedPermission = null;
     }
 
-    public static boolean readyCachedOrCheck() {
-        Boolean running = cachedRunning;
-        Boolean perm = cachedPermission;
-        if (running != null && perm != null) {
-            return Boolean.TRUE.equals(running) && Boolean.TRUE.equals(perm);
-        }
-        return ready();
-    }
-
     public static void requestPermission(Activity activity,
                                          Shizuku.OnRequestPermissionResultListener listener) {
         try {
@@ -617,11 +608,6 @@ public final class ShizukuManager {
 
     public static long dirSize(Context context, String path) {
         try {
-            Context safeCtx = context != null ? context : appContextForNative();
-            if (safeCtx != null && ShizukuShell.isGranted()) {
-                long fast = NativeRootManager.dirSize(safeCtx, path, 3500L);
-                if (fast >= 0L) return fast;
-            }
             if (useShell(path)) {
                 String cmd = "if command -v timeout >/dev/null 2>&1; then timeout 5 du -sk -- "
                         + shellArg(path) + " 2>/dev/null; else du -sk -- "
