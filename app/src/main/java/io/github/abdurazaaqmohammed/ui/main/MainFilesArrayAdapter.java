@@ -184,6 +184,12 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
             if (isInZip) {
                 if (upZipFile == null) return false;
                 if (upZipPath == null) {
+                    MainActivity.ArchiveParent ap = context.archiveParentOf(upZipFile.getAbsolutePath());
+                    if (ap != null && ap.outerZip() != null) {
+                        if (!other.isInZip || !Objects.equals(other.upZipFile, ap.outerZip())) return false;
+                        String otherPath = other.currentZipPath != null ? other.currentZipPath : "";
+                        return Objects.equals(otherPath, ap.parentDir());
+                    }
                     if (!other.isInZip) {
                         File otherFolder = !pane1 ? context.pane1Folder : context.pane2Folder;
                         return otherFolder != null && otherFolder.equals(upZipFile.getParentFile());
@@ -234,8 +240,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
             Haptics.perform(context.getWindow().getDecorView(), Haptics.Event.NAVIGATION);
             if (upZipPath == null) {
                 final String exitedName = upZipFile.getName();
-                context.leaveArchive(upZipFile, pane1);
-                if (blink) context.focusAndBlinkItem(pane1, exitedName);
+                context.leaveArchive(upZipFile, pane1, blink ? exitedName : null);
             } else {
                 String currentPath = currentZipPath != null ? currentZipPath : "";
                 String clean = currentPath.endsWith("/") ? currentPath.substring(0, currentPath.length() - 1) : currentPath;
