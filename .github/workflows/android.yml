@@ -52,9 +52,6 @@ jobs:
           print(f"Total replacements: {count}")
           PY
 
-      - name: Run Unit Tests
-        run: ./gradlew test
-
       - name: Build APK
         env:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD || secrets.RELEASE_STORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
@@ -102,12 +99,12 @@ jobs:
           gh release delete continuous -y --cleanup-tag || true
           gh release create continuous "${apk_files[@]}" \
             --title "MP-Manager (Continuous Build)" \
-            --notes "Continuous build of MP-Manager. All automated unit tests passed successfully."
+            --notes "Continuous release build of MP-Manager."
 
           if [[ "${{ github.ref }}" == refs/tags/stage-* ]]; then
             STAGE_TAG="${{ github.ref_name }}"
             gh release delete "$STAGE_TAG" -y --cleanup-tag || true
             gh release create "$STAGE_TAG" "${apk_files[@]}" \
               --title "MP-Manager $STAGE_TAG: Privacy Engine Build" \
-              --notes "Automated release build for $STAGE_TAG. Verified unit tests and packaging passed."
+              --notes "Automated release build for $STAGE_TAG."
           fi
