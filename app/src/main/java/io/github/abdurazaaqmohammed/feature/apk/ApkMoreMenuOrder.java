@@ -118,7 +118,7 @@ public final class ApkMoreMenuOrder {
     public static void setHiddenIds(Context context, Set<String> hiddenIds) {
         try {
             PreferenceManager.getDefaultSharedPreferences(context).edit()
-                    .putStringSet("apk_more_menu_hidden_ids", hiddenIds == null ? new HashSet<>() : hiddenIds)
+                    .putStringSet("apk_more_menu_hidden_ids", hiddenIds == null ? new HashSet<>() : new HashSet<>(hiddenIds))
                     .apply();
         } catch (Exception ignored) {}
     }
