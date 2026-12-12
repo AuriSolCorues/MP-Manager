@@ -36,6 +36,9 @@ def versionCode = android.defaultConfig.versionCode ?: 0
 def abiSplitsEnabled = providers.gradleProperty('mp.abiSplits')
         .map { it.toBoolean() }
         .getOrElse(false)
+def r8OptimizeEnabled = providers.gradleProperty('mp.r8Optimize')
+        .map { it.toBoolean() }
+        .getOrElse(false)
 if (abiSplitsEnabled) {
     android.splits.abi {
         enable true
@@ -70,7 +73,9 @@ def gitShort = gitSha ? gitSha.substring(0, Math.min(10, gitSha.length())) : 'no
 
 def stamp = new Date().format("yyyyMMdd-HHmmss")
 def archiveBase = new File(repoRoot, 'release-optimization')
-def archiveName = "${versionName}-${versionCode}-${gitShort}${gitDirty ? '-dirty' : ''}"
+// Flag suffixes keep default and opt-in archives from overwriting each
+// other's mapping.txt (retrace would silently target the wrong APK).
+def archiveName = "${versionName}-${versionCode}-${gitShort}${gitDirty ? '-dirty' : ''}${abiSplitsEnabled ? '-abisplits' : ''}${r8OptimizeEnabled ? '-r8opt' : ''}"
 def archiveDir = new File(archiveBase, archiveName)
 
 def mappingRoot = new File(appBuild, 'outputs/mapping')
@@ -437,6 +442,7 @@ tasks.register('archiveReleaseOptimization') {
                 agp         : agpVersion(),
                 java        : System.getProperty('java.version'),
                 abiSplits   : abiSplitsEnabled,
+                r8Optimize  : r8OptimizeEnabled,
                 variants    : variants
         ]
         new File(archiveDir, 'build-info.json').text = JsonOutput.prettyPrint(JsonOutput.toJson(buildInfo)) + System.lineSeparator()

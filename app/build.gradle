@@ -74,18 +74,10 @@ android {
                 proguardFiles 'proguard-no-optimize.pro'
             }
         }
-        // Release-equivalent variant with an isolated applicationId and the
-        // debug signature, so optimization work can be installed and measured
-        // on a device that already carries a differently signed release.
-        // It never replaces the production application and is only built when
-        // assemble*Benchmark is requested explicitly.
-        benchmark {
-            initWith release
-            applicationIdSuffix '.benchmark'
-            versionNameSuffix '-benchmark'
-            signingConfig signingConfigs.debug
-            matchingFallbacks = ['release']
-        }
+        // NOTE: no extra build type for release measurement: a benchmark type
+        // would leak into aggregate tasks (test/check/connectedAndroidTest) and
+        // inflate CI. assemble*Release + the test keystore (RELEASE_STORE_FILE)
+        // covers measurement instead.
     }
 
     // "full" carries the vendored LSPatch patcher engine and its loader
