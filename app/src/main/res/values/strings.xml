@@ -3622,6 +3622,12 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="rive_no_content">This Rive file has no animations or state machines.</string>
     <string name="rive_not_rive">This is not a Rive animation file.</string>
     <string name="rive_failed">Cannot open Rive animation: %1$s</string>
+    <string name="rive_download_title">Download Rive runtime</string>
+    <string name="rive_download_message">Playing .riv animations requires the Rive runtime library (~13 MB), downloaded once from Maven Central.</string>
+    <string name="rive_download_progress">Downloading Rive runtime… %1$d%%</string>
+    <string name="rive_license">Rive license (MIT)</string>
+    <string name="rive_download_failed">Rive runtime download failed. Check your connection and try again.</string>
+    <string name="rive_not_downloaded">Rive runtime is not downloaded yet. Reopen the file to download it.</string>
     <string name="hardening_title">Harden APK</string>
     <string name="hardening_intro">Writes a hardened copy next to the original. The source APK is not modified. Unchecked rules are left as they are.</string>
     <string name="hardening_rule_debuggable">Drop android:debuggable when it is true</string>

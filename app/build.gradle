@@ -153,6 +153,13 @@ android {
         jniLibs.excludes.add("**/librealm-jni.so")
         jniLibs.excludes.add("**/librocksdb.so")
         jniLibs.excludes.add("**/librocksdbjni.so")
+        // Rive's native library is likewise provisioned at runtime by
+        // RiveRuntimeLibs: only its Java/Kotlin classes stay in the APK and
+        // the pinned librive-android.so is downloaded on first .riv viewer
+        // open (after consent) and verified against embedded SHA-256 digests.
+        // The vendored libc++_shared.so below stays bundled: the downloaded
+        // librive-android.so needs it preloaded before it can load.
+        jniLibs.excludes.add("**/librive-android.so")
         // The Rive runtime is a C++ library that needs its C++ runtime next
         // to it. A deterministic copy (the one from the pinned RocksDB
         // 11.14.0 AAR, recorded in DatabaseRuntimeLibs' runtime pins) is

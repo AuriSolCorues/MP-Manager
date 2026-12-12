@@ -60,6 +60,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import io.github.abdurazaaqmohammed.feature.rive.RiveRuntimeLibs;
 import io.github.abdurazaaqmohammed.feature.rive.RiveThumbnailCache;
 import io.github.abdurazaaqmohammed.feature.rive.RiveThumbnailRenderer;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
@@ -1917,6 +1918,9 @@ public class FileIconLoader {
                 return;
             }
             if (RiveThumbnailCache.hasFailure(context, file)) return;
+            // Thumbnails never prompt or download the Rive runtime: until the
+            // viewer has downloaded it (after consent) the branded icon stays.
+            if (!RiveRuntimeLibs.isLoaded() && !RiveRuntimeLibs.isInstalled(context)) return;
             AppExecutors.runOnUiIfAlive(context, () -> {
                 if (!path.equals(fileIconView.getTag()) || iconThemeVersion != themeAtStart) return;
                 RiveThumbnailRenderer.request(context, file, THUMB_RENDER_PX, bitmap -> {

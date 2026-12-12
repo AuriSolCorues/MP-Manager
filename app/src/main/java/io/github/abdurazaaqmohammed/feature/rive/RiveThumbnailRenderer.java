@@ -123,6 +123,8 @@ public final class RiveThumbnailRenderer {
         }
         RiveAnimationView view = null;
         try {
+            // Sole init entry: delegates to RiveRuntimeLibs.ensureLoaded(false)
+            // (never downloads). UnavailableException is handled below.
             RiveRuntime.ensureInitialized(task.activity);
             app.rive.runtime.kotlin.core.File file = new app.rive.runtime.kotlin.core.File(
                     bytes, Rive.INSTANCE.getDefaultRendererType(), null);
@@ -151,6 +153,14 @@ public final class RiveThumbnailRenderer {
             handler.postDelayed(() -> {
                 if (task == active && !task.finished) finish(task, null);
             }, 4000L);
+        } catch (RiveRuntimeLibs.UnavailableException e) {
+            // Runtime library not downloaded (the normal state until the
+            // viewer download consent) or otherwise unavailable: thumbnails
+            // never prompt or download, the branded icon stays, and no .fail
+            // marker is recorded - a missing library must not poison the
+            // negative cache before the viewer has had a chance to download.
+            if (view != null) removeView(view);
+            finish(task, null, false);
         } catch (Throwable e) {
             if (view != null) removeView(view);
             finish(task, null);
@@ -201,6 +211,10 @@ public final class RiveThumbnailRenderer {
     }
 
     private static void finish(Task task, Bitmap bitmap) {
+        finish(task, bitmap, true);
+    }
+
+    private static void finish(Task task, Bitmap bitmap, boolean recordFailure) {
         if (task.finished) {
             if (bitmap != null) bitmap.recycle();
             return;
@@ -216,7 +230,7 @@ public final class RiveThumbnailRenderer {
         }
         pendingKeys.remove(task.key);
         if (active == task) active = null;
-        if (bitmap == null) {
+        if (bitmap == null && recordFailure) {
             // A render that actually ran and produced no frame: negative-cache
             // it so later binds skip straight to the type icon. Transient
             // paths that never reach finish() (queue-full drops in request(),

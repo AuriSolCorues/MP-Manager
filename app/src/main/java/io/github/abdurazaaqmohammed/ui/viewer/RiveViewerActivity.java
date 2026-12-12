@@ -16,19 +16,25 @@ import android.widget.Spinner;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import app.rive.runtime.kotlin.RiveAnimationView;
 import app.rive.runtime.kotlin.core.Alignment;
@@ -39,6 +45,8 @@ import app.rive.runtime.kotlin.core.Loop;
 import app.rive.runtime.kotlin.core.Rive;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.rive.RiveRuntime;
+import io.github.abdurazaaqmohammed.feature.rive.RiveRuntimeFiles;
+import io.github.abdurazaaqmohammed.feature.rive.RiveRuntimeLibs;
 import io.github.abdurazaaqmohammed.feature.rive.RiveSupport;
 import io.github.abdurazaaqmohammed.feature.rive.RiveThumbnailCache;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
@@ -88,6 +96,10 @@ public class RiveViewerActivity extends BaseActivity {
     private boolean playing;
     private boolean loading;
     private boolean bindingSpinners;
+    private boolean riveDownloadBusy;
+    private AlertDialog riveDownloadDialog;
+    private Future<?> riveDownloadTask;
+    private int riveDownloadGeneration;
 
     private String pendingArtboard;
     private String pendingContent;
@@ -182,6 +194,20 @@ public class RiveViewerActivity extends BaseActivity {
     }
 
     private void load() {
+        // First .riv open in a process without the runtime: ask before any
+        // download (modelled on MediaPlayerActivity.showSoftwareDecoderDialog).
+        // Installed-but-not-loaded falls through and loadFile() calls
+        // ensureLoaded(false) silently on its IO thread.
+        if (!RiveRuntimeLibs.isLoaded() && !RiveRuntimeLibs.isInstalled(this)) {
+            // load() runs at the end of onCreate; post the dialog until the
+            // window is attached instead of showing it during create.
+            stage.post(this::showRiveDownloadDialog);
+            return;
+        }
+        loadFile();
+    }
+
+    private void loadFile() {
         loading = true;
         progress.setVisibility(View.VISIBLE);
         status.setVisibility(View.GONE);
@@ -213,11 +239,114 @@ public class RiveViewerActivity extends BaseActivity {
                         result.content.put(artboardName, list);
                     }
                 }
+            } catch (RiveRuntimeLibs.UnavailableException e) {
+                // Never surface raw native-load text; attach() maps the reason
+                // to rive_not_downloaded / rive_download_failed.
+                result.runtimeUnavailable = true;
+                result.runtimeDownloadFailed = e.reason
+                        != RiveRuntimeLibs.UnavailableException.Reason.NOT_DOWNLOADED;
             } catch (Throwable e) {
                 result.failure = e.getMessage() == null ? e.toString() : e.getMessage();
             }
             AppExecutors.runOnUiIfAlive(this, () -> attach(result));
         });
+    }
+
+    private void showRiveDownloadDialog() {
+        if (riveDownloadBusy || isFinishing() || isDestroyed()) return;
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.rive_download_title)
+                .setMessage(R.string.rive_download_message)
+                .setNeutralButton(R.string.rive_license, (d, which) -> showRiveLicense())
+                .setNegativeButton(android.R.string.cancel, (d, which) ->
+                        showFailure(getString(R.string.rive_not_downloaded)))
+                .setPositiveButton(R.string.download, (d, which) -> downloadRiveRuntime())
+                .show();
+        dialog.setOnCancelListener(d ->
+                showFailure(getString(R.string.rive_not_downloaded)));
+    }
+
+    private void downloadRiveRuntime() {
+        if (riveDownloadBusy || isFinishing() || isDestroyed()) return;
+        riveDownloadBusy = true;
+        final int generation = ++riveDownloadGeneration;
+        riveDownloadDialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.rive_download_title)
+                .setMessage(getString(R.string.rive_download_progress, 0))
+                .setNegativeButton(android.R.string.cancel, (dialog, which) -> {
+                    riveDownloadGeneration++;
+                    if (riveDownloadTask != null) riveDownloadTask.cancel(true);
+                    riveDownloadBusy = false;
+                    riveDownloadDialog = null;
+                    riveDownloadTask = null;
+                    showFailure(getString(R.string.rive_not_downloaded));
+                }).setCancelable(false).show();
+        Context app = getApplicationContext();
+        AtomicInteger lastPercent = new AtomicInteger(-1);
+        riveDownloadTask = AppExecutors.io().submit(() -> {
+            boolean cancelled = false;
+            boolean failed = false;
+            try {
+                // Sole init entry: delegates to RiveRuntimeLibs.ensureLoaded(true).
+                // Interrupting this thread cancels between download chunks.
+                RiveRuntime.ensureInitialized(app, true, (done, total) -> {
+                    int percent = total > 0 ? (int) (done * 100 / total) : 0;
+                    if (lastPercent.getAndSet(percent) != percent) {
+                        AppExecutors.runOnUiIfAlive(this, () -> {
+                            if (generation == riveDownloadGeneration
+                                    && riveDownloadDialog != null) {
+                                riveDownloadDialog.setMessage(
+                                        getString(R.string.rive_download_progress, percent));
+                            }
+                        });
+                    }
+                });
+            } catch (Exception | LinkageError e) {
+                cancelled = e instanceof InterruptedIOException
+                        || Thread.currentThread().isInterrupted();
+                if (!cancelled) failed = true;
+            }
+            final boolean wasCancelled = cancelled;
+            final boolean downloadFailed = failed;
+            AppExecutors.runOnUiIfAlive(this, () -> {
+                if (generation != riveDownloadGeneration) return;
+                riveDownloadBusy = false;
+                if (riveDownloadDialog != null) riveDownloadDialog.dismiss();
+                riveDownloadDialog = null;
+                riveDownloadTask = null;
+                if (wasCancelled) {
+                    showFailure(getString(R.string.rive_not_downloaded));
+                } else if (downloadFailed) {
+                    showFailure(getString(R.string.rive_download_failed));
+                } else {
+                    load();
+                }
+            });
+        });
+    }
+
+    private void showRiveLicense() {
+        try (InputStream input = getAssets().open("rive-MIT.txt")) {
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            String notice = "Rive runtime " + RiveRuntimeFiles.VERSION + " - Rive\n\n"
+                    + output.toString("UTF-8");
+            AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.rive_license).setMessage(notice)
+                    .setPositiveButton(android.R.string.ok, null).show();
+            // The consent dialog was dismissed by the neutral click; return to
+            // it (this viewer has no fallback content behind the license).
+            dialog.setOnDismissListener(dismissed -> {
+                if (!isFinishing() && !isDestroyed() && !riveDownloadBusy
+                        && !RiveRuntimeLibs.isLoaded() && !RiveRuntimeLibs.isInstalled(this)) {
+                    showRiveDownloadDialog();
+                }
+            });
+        } catch (IOException e) {
+            showFailure(getString(R.string.rive_not_downloaded));
+        }
     }
 
     private void attach(LoadResult result) {
@@ -229,6 +358,11 @@ public class RiveViewerActivity extends BaseActivity {
         }
         if (result.notRive) {
             showFailure(getString(R.string.rive_not_rive));
+            return;
+        }
+        if (result.runtimeUnavailable) {
+            showFailure(getString(result.runtimeDownloadFailed
+                    ? R.string.rive_download_failed : R.string.rive_not_downloaded));
             return;
         }
         if (result.failure != null) {
@@ -484,6 +618,14 @@ public class RiveViewerActivity extends BaseActivity {
     }
 
     @Override
+    protected void onDestroy() {
+        riveDownloadGeneration++;
+        if (riveDownloadTask != null) riveDownloadTask.cancel(true);
+        if (riveDownloadDialog != null) riveDownloadDialog.dismiss();
+        super.onDestroy();
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
         if (riveView != null) riveView.pause();
@@ -496,5 +638,7 @@ public class RiveViewerActivity extends BaseActivity {
         final Map<String, List<Content>> content = new LinkedHashMap<>();
         String failure;
         boolean notRive;
+        boolean runtimeUnavailable;
+        boolean runtimeDownloadFailed;
     }
 }
