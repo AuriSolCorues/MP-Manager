@@ -18,7 +18,10 @@ import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
  * <p>Frames are written as PNGs under {@code cache/rive-thumbs} and keyed by
  * the source path, size and modification time so a replaced file never shows
  * the old artwork. The viewer stores a frame after a successful load and the
- * file list reuses it before asking the background renderer for a new one.</p>
+ * file list reuses it before asking the background renderer for a new one.
+ * A render that completes with no frame leaves a {@code .fail} marker under
+ * the same key so scrolling does not re-request it on every bind; a
+ * successful store clears the marker.</p>
  */
 public final class RiveThumbnailCache {
 
@@ -33,6 +36,46 @@ public final class RiveThumbnailCache {
         if (context == null || source == null) return null;
         File dir = new File(context.getApplicationContext().getCacheDir(), DIR_NAME);
         return new File(dir, cacheKey(source) + ".png");
+    }
+
+    /** Negative-cache marker for a source whose render already failed. */
+    public static File failureFile(Context context, File source) {
+        if (context == null || source == null) return null;
+        File dir = new File(context.getApplicationContext().getCacheDir(), DIR_NAME);
+        return new File(dir, cacheKey(source) + ".fail");
+    }
+
+    /**
+     * Records that rendering this exact source (same cache key) failed, so
+     * later binds do not re-request a render on every scroll. Synchronous
+     * file creation: callers on the UI thread must invoke this from an IO
+     * thread (the renderer does).
+     */
+    public static void recordFailure(Context context, File source) {
+        File marker = failureFile(context, source);
+        if (marker == null) return;
+        try {
+            File dir = marker.getParentFile();
+            if (dir != null && !dir.isDirectory() && !dir.mkdirs()) return;
+            //noinspection ResultOfMethodCallIgnored
+            marker.createNewFile();
+        } catch (IOException ignored) {
+        }
+    }
+
+    /** True when a render for this exact source already failed and was recorded. */
+    public static boolean hasFailure(Context context, File source) {
+        File marker = failureFile(context, source);
+        return marker != null && marker.isFile();
+    }
+
+    /** Drops the failure marker for a source (used after a successful store). */
+    public static void clearFailure(Context context, File source) {
+        File marker = failureFile(context, source);
+        if (marker != null) {
+            //noinspection ResultOfMethodCallIgnored
+            marker.delete();
+        }
     }
 
     /** Cache key for a source file; package-visible for tests. */
@@ -89,6 +132,11 @@ public final class RiveThumbnailCache {
                     target.delete();
                     //noinspection ResultOfMethodCallIgnored
                     temp.renameTo(target);
+                }
+                if (target.isFile()) {
+                    // A real frame now exists for this key; a stale failure
+                    // marker from an earlier render attempt must not hide it.
+                    clearFailure(app, source);
                 }
             } catch (IOException ignored) {
             } finally {

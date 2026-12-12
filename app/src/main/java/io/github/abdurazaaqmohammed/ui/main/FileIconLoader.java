@@ -1880,6 +1880,7 @@ public class FileIconLoader {
                         new BitmapDrawable(context.getResources(), cached), themeAtStart);
                 return;
             }
+            if (RiveThumbnailCache.hasFailure(context, file)) return;
             AppExecutors.runOnUiIfAlive(context, () -> {
                 if (!path.equals(fileIconView.getTag()) || iconThemeVersion != themeAtStart) return;
                 RiveThumbnailRenderer.request(context, file, THUMB_RENDER_PX, bitmap -> {

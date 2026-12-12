@@ -38,6 +38,7 @@ import app.rive.runtime.kotlin.core.Fit;
 import app.rive.runtime.kotlin.core.Loop;
 import app.rive.runtime.kotlin.core.Rive;
 import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.feature.rive.RiveRuntime;
 import io.github.abdurazaaqmohammed.feature.rive.RiveSupport;
 import io.github.abdurazaaqmohammed.feature.rive.RiveThumbnailCache;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
@@ -56,6 +57,8 @@ public class RiveViewerActivity extends BaseActivity {
 
     public static final String EXTRA_FILE_PATH = "rive_file_path";
     public static final String EXTRA_FILE_NAME = "rive_file_name";
+    /** Pre-staging path of the file, for thumbnail-cache keying only. */
+    public static final String EXTRA_ORIGINAL_PATH = "rive_original_path";
 
     private static final String STATE_ARTBOARD = "rive_state_artboard";
     private static final String STATE_CONTENT = "rive_state_content";
@@ -74,6 +77,8 @@ public class RiveViewerActivity extends BaseActivity {
 
     private RiveAnimationView riveView;
     private File source;
+    /** Original (pre-staging) file, used ONLY as the thumbnail-cache key source. */
+    private File cacheKeySource;
     private String fileName;
 
     private final List<String> artboards = new ArrayList<>();
@@ -101,9 +106,21 @@ public class RiveViewerActivity extends BaseActivity {
     }
 
     public static Intent intent(Context context, File file, @Nullable String label) {
+        return intent(context, file, label, file);
+    }
+
+    /**
+     * @param file          staged/readable copy to load (EXTRA_FILE_PATH)
+     * @param originalFile  pre-staging file the listing keys thumbnails by
+     *                      (EXTRA_ORIGINAL_PATH), or null to key by {@code file}
+     */
+    public static Intent intent(Context context, File file, @Nullable String label,
+                                @Nullable File originalFile) {
         Intent intent = new Intent(context, RiveViewerActivity.class);
         intent.putExtra(EXTRA_FILE_PATH, file == null ? null : file.getAbsolutePath());
         intent.putExtra(EXTRA_FILE_NAME, label != null ? label : file == null ? null : file.getName());
+        File original = originalFile != null ? originalFile : file;
+        intent.putExtra(EXTRA_ORIGINAL_PATH, original == null ? null : original.getAbsolutePath());
         return intent;
     }
 
@@ -135,6 +152,8 @@ public class RiveViewerActivity extends BaseActivity {
         }
 
         String path = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_FILE_PATH);
+        String originalPath = getIntent() == null ? null
+                : getIntent().getStringExtra(EXTRA_ORIGINAL_PATH);
         fileName = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_FILE_NAME);
         if (fileName != null && !fileName.isEmpty()) toolbar.setTitle(fileName);
         if (fileName == null && path != null) fileName = new File(path).getName();
@@ -143,6 +162,11 @@ public class RiveViewerActivity extends BaseActivity {
             return;
         }
         source = new File(path);
+        // Loading uses the staged source above; captured frames are keyed by
+        // the original path so the listing (which sees the pre-staging file)
+        // finds them. Absent an original path this is exactly the old key.
+        cacheKeySource = originalPath != null && !originalPath.isEmpty()
+                ? new File(originalPath) : source;
         if (!source.isFile()) {
             showFailure(getString(R.string.cannot_open_item));
             return;
@@ -172,8 +196,7 @@ public class RiveViewerActivity extends BaseActivity {
                     result.notRive = true;
                 } else {
                     byte[] bytes = readAllBytes(source, RiveSupport.MAX_FILE_BYTES);
-                    Rive.INSTANCE.init(RiveViewerActivity.this,
-                            Rive.INSTANCE.getDefaultRendererType());
+                    RiveRuntime.ensureInitialized(RiveViewerActivity.this);
                     result.file = new app.rive.runtime.kotlin.core.File(bytes,
                             Rive.INSTANCE.getDefaultRendererType(), null);
                     for (String artboardName : result.file.getArtboardNames()) {
@@ -292,7 +315,8 @@ public class RiveViewerActivity extends BaseActivity {
                 Bitmap frame = riveView.getBitmap(RiveThumbnailCache.THUMB_PX,
                         RiveThumbnailCache.THUMB_PX);
                 if (frame != null) {
-                    RiveThumbnailCache.storeAsync(this, source, frame);
+                    RiveThumbnailCache.storeAsync(this,
+                            cacheKeySource != null ? cacheKeySource : source, frame);
                 }
             } catch (Throwable ignored) {
             }

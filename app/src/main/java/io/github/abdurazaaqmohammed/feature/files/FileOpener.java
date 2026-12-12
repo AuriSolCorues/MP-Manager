@@ -1359,7 +1359,9 @@ public class FileOpener {
                 Extensions.showMessage(context, R.string.rive_not_rive);
                 return;
             }
-            context.startActivity(RiveViewerActivity.intent(context, readable, fileName));
+            // Load the staged copy, but let the viewer key its captured
+            // thumbnail by the original (pre-staging) file.
+            context.startActivity(RiveViewerActivity.intent(context, readable, fileName, file));
         });
     }
 
@@ -2104,7 +2106,7 @@ public class FileOpener {
             });
         } else {
             if (ext.equals(".riv")) {
-                withReadableCopy(file, readable -> showRiveViewer(readable, fileName));
+                showRiveViewer(file, fileName);
             } else if (ext.equals(".epub")) {
                 withReadableCopy(file, readable -> showEpubReader(readable, fileName));
             } else if (isOfficeDocumentExt(ext)) {

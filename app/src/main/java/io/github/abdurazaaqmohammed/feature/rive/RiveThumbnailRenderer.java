@@ -55,7 +55,6 @@ public final class RiveThumbnailRenderer {
     private static final ArrayDeque<Task> queue = new ArrayDeque<>();
     private static final Set<String> pendingKeys = new HashSet<>();
     private static Task active;
-    private static boolean riveInitialized;
 
     private RiveThumbnailRenderer() {
     }
@@ -124,7 +123,7 @@ public final class RiveThumbnailRenderer {
         }
         RiveAnimationView view = null;
         try {
-            ensureRive(task.activity);
+            RiveRuntime.ensureInitialized(task.activity);
             app.rive.runtime.kotlin.core.File file = new app.rive.runtime.kotlin.core.File(
                     bytes, Rive.INSTANCE.getDefaultRendererType(), null);
             try {
@@ -217,6 +216,17 @@ public final class RiveThumbnailRenderer {
         }
         pendingKeys.remove(task.key);
         if (active == task) active = null;
+        if (bitmap == null) {
+            // A render that actually ran and produced no frame: negative-cache
+            // it so later binds skip straight to the type icon. Transient
+            // paths that never reach finish() (queue-full drops in request(),
+            // unusable-activity skips in drain()) deliberately do not mark.
+            Context app = task.activity == null ? null : task.activity.getApplicationContext();
+            File failedSource = task.source;
+            if (app != null && failedSource != null) {
+                AppExecutors.io().execute(() -> RiveThumbnailCache.recordFailure(app, failedSource));
+            }
+        }
         Callback callback = task.callback;
         if (callback != null) {
             try {
@@ -249,11 +259,6 @@ public final class RiveThumbnailRenderer {
             }
         }
         return out.toByteArray();
-    }
-
-    private static void ensureRive(Context context) {        if (riveInitialized) return;
-        Rive.INSTANCE.init(context.getApplicationContext(), Rive.INSTANCE.getDefaultRendererType());
-        riveInitialized = true;
     }
 
     private static boolean isUsable(Activity activity) {
