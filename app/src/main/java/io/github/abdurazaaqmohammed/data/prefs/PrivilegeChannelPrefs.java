@@ -68,15 +68,23 @@ public final class PrivilegeChannelPrefs {
      */
     static void migrateOnce(SharedPreferences prefs) {
         if (prefs.getBoolean(KEY_MIGRATED, false)) return;
-        prefs.edit().putBoolean(KEY_MIGRATED, true).apply();
-        if (prefs.contains(KEY_ROOT) || prefs.contains(KEY_DHIZUKU) || prefs.contains(KEY_SHIZUKU)) return;
-        String mode = prefs.getString("working_mode", null);
-        if (mode == null) return;
-        if (WorkingModePrefs.WorkingMode.ROOT.key.equals(mode)) {
-            prefs.edit().putBoolean(KEY_ROOT, true).apply();
-        } else if (WorkingModePrefs.WorkingMode.SHIZUKU.key.equals(mode)) {
-            prefs.edit().putBoolean(KEY_SHIZUKU, true).apply();
+        // Seeds and the migrated flag go out in ONE apply, flag last: a
+        // process kill between two applies must never leave the flag set
+        // with the channel seeds lost. Explicit pre-existing channel keys
+        // win — migration seeds nothing when any channel key exists.
+        SharedPreferences.Editor editor = prefs.edit();
+        if (!prefs.contains(KEY_ROOT) && !prefs.contains(KEY_DHIZUKU) && !prefs.contains(KEY_SHIZUKU)) {
+            String mode = prefs.getString("working_mode", null);
+            if (WorkingModePrefs.WorkingMode.ROOT.key.equals(mode)) {
+                editor.putBoolean(KEY_ROOT, true);
+            } else if (WorkingModePrefs.WorkingMode.SHIZUKU.key.equals(mode)) {
+                editor.putBoolean(KEY_SHIZUKU, true);
+            }
+            // non_root / absent / unknown legacy mode seeds nothing: every
+            // channel stays off by default, as before migration.
         }
+        editor.putBoolean(KEY_MIGRATED, true);
+        editor.apply();
     }
 
     /**
