@@ -13,6 +13,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputLayout;
 
 import java.io.File;
+import java.util.regex.PatternSyntaxException;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.domain.files.ZipEntryInfo;
@@ -20,6 +21,7 @@ import io.github.abdurazaaqmohammed.ui.UiFields;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.ui.main.MainFilesArrayAdapter;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.util.io.TransferControl;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.codehasan.colorpicker.extensions.Extensions;
@@ -107,6 +109,7 @@ public final class BatchTextReplaceDialog {
 
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             findBox.setError(null);
+            replaceBox.setError(null);
             String find = text(findInput);
             String replacement = text(replaceInput);
             if (find.isEmpty()) {
@@ -116,9 +119,14 @@ public final class BatchTextReplaceDialog {
             boolean regex = regexCheck.isChecked();
             if (regex) {
                 try {
-                    BatchTextReplaceEngine.buildPattern(find, true, caseCheck.isChecked());
-                } catch (Exception e) {
+                    BatchTextReplaceEngine.validateReplacement(find, replacement, true,
+                            caseCheck.isChecked());
+                } catch (PatternSyntaxException e) {
                     findBox.setError(activity.getString(R.string.invalid_regex));
+                    return;
+                } catch (IllegalArgumentException e) {
+                    replaceBox.setError(
+                            activity.getString(R.string.batch_replace_invalid_replacement));
                     return;
                 }
             }
@@ -136,14 +144,23 @@ public final class BatchTextReplaceDialog {
                 try {
                     outcome = scan(targetArchive, targetFolder, find, replacement, regex,
                             matchCase, subfolders, control, pm);
+                } catch (TransferCancelledException e) {
+                    outcome = BatchTextReplaceEngine.Outcome.cancelled(0, 0, 0, 0);
+                } catch (Exception e) {
+                    outcome = new BatchTextReplaceEngine.Outcome(0, 0, 0, 0, false, true,
+                            e.getMessage());
                 } finally {
                     pm.onFinished();
                     pm.dismiss();
                 }
                 final BatchTextReplaceEngine.Outcome counted = outcome;
                 AppExecutors.runOnUiIfAlive(activity, () -> {
-                    if (control.isCancelled()) {
+                    if (counted.cancelled() || control.isCancelled()) {
                         Extensions.showMessage(activity, R.string.batch_replace_cancelled);
+                        return;
+                    }
+                    if (counted.failed()) {
+                        showFailed(activity, counted);
                         return;
                     }
                     if (counted.occurrences() == 0) {
@@ -243,14 +260,23 @@ public final class BatchTextReplaceDialog {
                                 matchCase, subfolders, true, progress)
                         : BatchTextReplaceEngine.runFolder(folder, find, replacement, regex,
                                 matchCase, subfolders, true, progress);
+            } catch (TransferCancelledException e) {
+                outcome = BatchTextReplaceEngine.Outcome.cancelled(0, 0, 0, 0);
+            } catch (Exception e) {
+                outcome = new BatchTextReplaceEngine.Outcome(0, 0, 0, 0, false, true,
+                        e.getMessage());
             } finally {
                 pm.onFinished();
                 pm.dismiss();
             }
             final BatchTextReplaceEngine.Outcome applied = outcome;
             AppExecutors.runOnUiIfAlive(activity, () -> {
-                if (control.isCancelled()) {
+                if (applied.cancelled() || control.isCancelled()) {
                     Extensions.showMessage(activity, R.string.batch_replace_cancelled);
+                    return;
+                }
+                if (applied.failed()) {
+                    showFailed(activity, applied);
                     return;
                 }
                 Extensions.showMessage(activity, activity.getString(R.string.batch_replace_done,
@@ -261,6 +287,13 @@ public final class BatchTextReplaceDialog {
                 }
             });
         });
+    }
+
+    private static void showFailed(MainActivity activity, BatchTextReplaceEngine.Outcome outcome) {
+        String detail = outcome.error();
+        Extensions.showMessage(activity, detail != null && !detail.isEmpty()
+                ? activity.getString(R.string.batch_replace_failed, detail)
+                : activity.getString(R.string.batch_replace_failed_generic));
     }
 
     private static String text(EditText edit) {

@@ -17,4 +17,7 @@
     <string name="batch_replace_no_change">Matches found, but the replacement leaves the files unchanged</string>
     <string name="batch_replace_cancelled">Batch replace cancelled</string>
     <string name="batch_replace_done">Replaced %1$d occurrences in %2$d files</string>
+    <string name="batch_replace_failed">Batch replace failed: %1$s</string>
+    <string name="batch_replace_failed_generic">Batch replace failed</string>
+    <string name="batch_replace_invalid_replacement">Invalid replacement: check group references such as $1 and avoid a trailing backslash</string>
 </resources>
