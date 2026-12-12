@@ -58,7 +58,7 @@ screen-wide theme, accessibility or restoration acceptance.
 | C — file/APK dialogs | Split/merge, command profiles, entry/bookmark/search/property/FTP dialogs; signing/archive managers, Open With, hardening, nine-patch and log-injection dialogs; Jiagu dump/unpack dialogs (current slice) | Runtime review of compile-only migrations; natural-sort preview/execution, clone/signing appearance, Open With customizer/small-width and drawer gestures; Jiagu unpack message dialogs on a crafted protected APK |
 | D — tools/databases | DatabaseOpen and SQLite/H2/Realm/key-value dialog/field migrations; Realm/H2/key-value app-font chrome; SQLite schema font/targets; SQLite viewer font/search/targets; SQLite query font/action targets; SetEdit dialogs and Logcat Settings dialog; StorageManager delete dialogs and page/cache chrome; PartitionDumper dialogs; Logcat page chrome; SetEdit page chrome; StorageManager auto-clear progress dialog; PartitionDumper dump/flash flows; PartitionDumper dump-confirmation picker flow; KV viewer page/dialog chrome and restoration; H2 viewer page/dialog chrome and restoration; Realm viewer page/dialog chrome and restoration; SQLite viewer page/dialog chrome and restoration; PartitionDumper flash image-picker flow (current slice) | — |
 | E — editor/dex | Rename/search/build/switcher controls, class viewer, paged-editor dialogs and save safety; flowchart export; DexTools dialogs (current slice) | Remaining TranslationMode/editor chrome; status-strip jump/EOL/charset, Smali actions, AXML/hex comparison tokens and selection/scroll restoration |
-| F — web/native/remaining | Existing shared foundations available; boot/payload inspect dialogs; FlutterTools dialogs (current slice) | WebPreviewUiHelper/Studio/ProjectFileExplorer; native inspector toolbar, fields/actions, localization, saved path/tab/search and dialog rendering |
+| F — web/native/remaining | Existing shared foundations available; boot/payload inspect dialogs; FlutterTools dialogs; Frida module dialogs (current slice) | WebPreviewUiHelper/Studio/ProjectFileExplorer; Frida gadget dialog/patcher dialogs; native inspector toolbar, fields/actions, localization, saved path/tab/search and dialog rendering |
 
 Recent database evidence is in historical §§8.152–8.188. The signing branch matrix
 and validation gate are in §§8.108–8.148; paged-editor save/session fixes are in
@@ -178,28 +178,30 @@ selection/drafts and save/discard behavior. Do not claim unexecuted matrix cover
 
 ## 5. Latest checkpoint
 
-Current slice: FlutterTools dialogs. Earlier BootInspect/Payload, DexTools,
-Jiagu, PartitionDumper flash-picker, SQLite/Realm/H2/KV viewer, SetEdit/Logcat
-page and StorageManager checkpoints are preserved in Git history, as is the
-SetEdit/Logcat-dialog checkpoint in commit `540ec5a4`.
+Current slice: Frida module dialogs. Earlier FlutterTools, BootInspect/
+Payload, DexTools, Jiagu, PartitionDumper flash-picker, SQLite/Realm/H2/KV
+viewer, SetEdit/Logcat page and StorageManager checkpoints are preserved in
+Git history, as is the SetEdit/Logcat-dialog checkpoint in commit `540ec5a4`.
 
 - Build: `.\gradlew.bat :app:assembleLiteDebug :app:assembleLiteDebugAndroidTest -PeditorRegressionBuild --console=plain` — exit 0, **BUILD SUCCESSFUL in 6s** (169 actionable tasks; 8 executed).
-- API 31 (`medium_phone_2(AVD) - 12`): `.\gradlew.bat :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.apk.flutter.FlutterToolsDialogsInstrumentedTest" --console=plain` — exit 0, **1 test passed, 0 failures, 0 skipped** (build successful in 1m 13s). Report: `app/build/reports/androidTests/connected/debug/flavors/lite/io.github.abdurazaaqmohammed.feature.apk.flutter.FlutterToolsDialogsInstrumentedTest.html`.
+- API 31 (`medium_phone_2(AVD) - 12`): `.\gradlew.bat :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.apk.frida.FridaModuleDialogsInstrumentedTest" --console=plain` — exit 0, **2 tests passed, 0 failures, 0 skipped** (build successful in 41s). Report: `app/build/reports/androidTests/connected/debug/flavors/lite/io.github.abdurazaaqmohammed.feature.apk.frida.FridaModuleDialogsInstrumentedTest.html`.
 - Verified app/test APK IDs are `io.github.abdurazaaqmohammed.MPManager.editorregression` and `io.github.abdurazaaqmohammed.MPManager.editorregression.test`. `git diff --check` passed.
 
-Coverage verifies FlutterTools dialogs across light/dark/black themes with
-default and bundled app fonts over a MainActivity host on synthetic
-FlutterInfo: APK dialog (exact header/details text, four actions, snapshot
-info item into the exact manifest-info dialog), engine-library dialog (exact
-details, three actions), and the strings list (outlined search field, count
-text, app-font rows with focusable descriptions, live search filtering
-including the empty result, and row-copy evidenced by its toast since this
-emulator returns null clipboard reads). All four dialog sites now use
-`BaseDialog` with builder-context content, `DialogUtil.showHorizontal` and
-shared `applyDialogChrome` font treatment. SSL pinning bypass, string/asset
-extraction and export, successful root flows, accents/theme packs/system
-theme, large-font, narrow/landscape, IME, RTL and real TalkBack acceptance
-remain outside this slice.
+Coverage verifies the Frida module configuration dialog across
+light/dark/black themes with default and bundled app fonts: section headers,
+debug-log and module switches with immediate persistence and change-listener
+notification, and shared dialog font chrome. All six editor types were driven
+round-trip on a light/default run (fixed geo map, one-per-line list, JSON
+object with intentional monospace input, device-ID profile with random
+switch, open key/value map with add/remove rows, register-natives filter and
+locator fields), each saving exact values into FridaConfig; Reset then
+restored defaults. All seven dialog sites now use `BaseDialog` with
+builder-context content, `DialogUtil.showHorizontal` and shared
+`applyDialogChrome` font treatment, with MpFields outlined fields replacing
+manual/plain inputs. Gadget patching/signing execution, the Frida gadget
+dialog/patcher dialogs, accents/theme packs/system theme, large-font,
+narrow/landscape, IME, RTL and real TalkBack acceptance remain outside this
+slice.
 
 Keep this section to the latest implementation/verification result. Preserve older
 details in Git history instead of growing another running log.
