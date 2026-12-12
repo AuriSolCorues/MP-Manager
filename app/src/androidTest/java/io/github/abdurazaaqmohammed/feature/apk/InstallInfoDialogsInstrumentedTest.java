@@ -43,6 +43,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -157,6 +158,90 @@ public class InstallInfoDialogsInstrumentedTest {
                 finishHost();
             }
         }
+    }
+
+    @Test public void highRiskScanCardAndModeMatrix() throws Exception {
+        launch();
+        SecurityScanReport high = SecurityScanReport.build(
+                ApkSignatureInfo.STATUS_NOT_SIGNED, ApkInstallAnalysis.SIGNER_UNKNOWN,
+                Collections.emptyList(), 0, 0, false, false);
+        assertEquals("Unsigned scan is HIGH", SecurityScanReport.Level.HIGH, high.level);
+        SecurityScanReport medium = SecurityScanReport.build(
+                ApkSignatureInfo.STATUS_VERIFIED, ApkInstallAnalysis.SIGNER_SAME,
+                Collections.singletonList("packer"), 0, 0, false, false);
+        assertEquals("Packer-only scan is MEDIUM", SecurityScanReport.Level.MEDIUM, medium.level);
+
+        ApkInstallAnalysis highAnalysis = makeAnalysis(true,
+                ApkInstallAnalysis.VERSION_NEWER, ApkInstallAnalysis.SIGNER_SAME, false, high);
+        ApkInstallAnalysis mediumAnalysis = makeAnalysis(true,
+                ApkInstallAnalysis.VERSION_NEWER, ApkInstallAnalysis.SIGNER_SAME, false, medium);
+
+        // shouldShow matrix spot-checks via the same preference the dialog uses.
+        instrumentation.runOnMainSync(() -> {
+            InstallerConfig.setInstallInfoMode(host,
+                    InstallerConfig.INFO_MODE_WHEN_SIGNATURE_DIFFERS);
+            assertTrue("WHEN_DIFFERS shows a HIGH scan",
+                    InstallInfoDialog.shouldShow(host, highAnalysis));
+            assertFalse("WHEN_DIFFERS hides a MEDIUM scan",
+                    InstallInfoDialog.shouldShow(host, mediumAnalysis));
+            InstallerConfig.setInstallInfoMode(host, InstallerConfig.INFO_MODE_NEVER);
+            assertFalse("NEVER hides even a HIGH scan",
+                    InstallInfoDialog.shouldShow(host, highAnalysis));
+            InstallerConfig.setInstallInfoMode(host, InstallerConfig.INFO_MODE_ALWAYS);
+            assertTrue("ALWAYS shows a MEDIUM scan",
+                    InstallInfoDialog.shouldShow(host, mediumAnalysis));
+        });
+
+        // HIGH report renders the scan card with the HIGH header and its reason.
+        AtomicBoolean installed = new AtomicBoolean(false);
+        instrumentation.runOnMainSync(() -> InstallInfoDialog.show(
+                host, new DialogUtil(host), "Example", highAnalysis, () -> installed.set(true)));
+        View dialog = requireDialog(context.getString(R.string.apk_compare_title, "Example"));
+        awaitButtonHeight(dialog, android.R.id.button1);
+        instrumentation.runOnMainSync(() -> {
+            assertNotNull("HIGH scan title present",
+                    findTextView(dialog, context.getString(
+                            R.string.install_security_scan_high_title)));
+            assertNotNull("Unsigned scan line present",
+                    findTextView(dialog, "• " + context.getString(
+                            R.string.install_security_scan_unsigned)));
+            assertNull("No different-signer warning card for the same signer",
+                    findTextView(dialog, context.getString(
+                            R.string.apk_compare_signature_warning)));
+        });
+        clickButton(dialog, android.R.id.button2);
+        assertFalse("Cancelling never installs", installed.get());
+
+        // Dedupe: with the different-signer warning card present, the scan
+        // card must not repeat the different-signer line.
+        SecurityScanReport differentHigh = SecurityScanReport.build(
+                ApkSignatureInfo.STATUS_NOT_SIGNED, ApkInstallAnalysis.SIGNER_DIFFERENT,
+                Collections.emptyList(), 0, 0, false, false);
+        ApkInstallAnalysis differentAnalysis = makeAnalysis(true,
+                ApkInstallAnalysis.VERSION_NEWER, ApkInstallAnalysis.SIGNER_DIFFERENT,
+                false, differentHigh);
+        instrumentation.runOnMainSync(() -> InstallInfoDialog.show(
+                host, new DialogUtil(host), "Example", differentAnalysis,
+                () -> installed.set(true)));
+        View differentDialog = requireDialog(
+                context.getString(R.string.apk_compare_title, "Example"));
+        awaitButtonHeight(differentDialog, android.R.id.button1);
+        instrumentation.runOnMainSync(() -> {
+            assertNotNull("Different-signer warning card present",
+                    findTextView(differentDialog, context.getString(
+                            R.string.apk_compare_signature_warning)));
+            assertNotNull("HIGH scan title present alongside warning card",
+                    findTextView(differentDialog, context.getString(
+                            R.string.install_security_scan_high_title)));
+            assertNotNull("Unsigned scan line still listed",
+                    findTextView(differentDialog, "• " + context.getString(
+                            R.string.install_security_scan_unsigned)));
+            assertNull("Different-signer line deduped out of the scan card",
+                    findTextView(differentDialog, "• " + context.getString(
+                            R.string.install_security_scan_different_signer)));
+        });
+        clickButton(differentDialog, android.R.id.button2);
+        assertFalse("Cancelling never installs", installed.get());
     }
 
     private void runSameSigner(String theme, boolean customFont,
@@ -311,20 +396,26 @@ public class InstallInfoDialogsInstrumentedTest {
 
     private ApkInstallAnalysis makeAnalysis(boolean installed, int versionRelation,
                                             int signerRelation, boolean sameBytes) throws Exception {
+        return makeAnalysis(installed, versionRelation, signerRelation, sameBytes, null);
+    }
+
+    private ApkInstallAnalysis makeAnalysis(boolean installed, int versionRelation,
+                                            int signerRelation, boolean sameBytes,
+                                            SecurityScanReport securityScan) throws Exception {
         Constructor<ApkInstallAnalysis> constructor = ApkInstallAnalysis.class.getDeclaredConstructor(
                 boolean.class, String.class, String.class, long.class,
                 String.class, long.class, int.class,
                 int.class, boolean.class, String.class, String.class,
                 String.class, String.class,
                 String.class, String.class,
-                int.class);
+                int.class, SecurityScanReport.class);
         constructor.setAccessible(true);
         return constructor.newInstance(installed, "com.example.app", "2.0", 200L,
                 "1.0", 100L, versionRelation,
                 signerRelation, sameBytes, "candidate-checksum", "installed-checksum",
                 "CN=Candidate", "CN=Installed",
                 "candidate-cert-sha256", "installed-cert-sha256",
-                ApkSignatureInfo.STATUS_VERIFIED);
+                ApkSignatureInfo.STATUS_VERIFIED, securityScan);
     }
 
     // ---------- harness ----------

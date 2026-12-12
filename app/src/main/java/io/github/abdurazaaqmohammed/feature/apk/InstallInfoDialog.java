@@ -27,6 +27,9 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.ContextCompat;
 
@@ -68,7 +71,7 @@ public final class InstallInfoDialog {
             case InstallerConfig.INFO_MODE_ALWAYS:
                 return true;
             case InstallerConfig.INFO_MODE_WHEN_SIGNATURE_DIFFERS:
-                return analysis.isDifferentSigner();
+                return analysis.isDifferentSigner() || isHighRiskScan(analysis);
             case InstallerConfig.INFO_MODE_NEVER:
             default:
                 return false;
@@ -187,6 +190,24 @@ public final class InstallInfoDialog {
         if (analysis.isDifferentSigner()) {
             root.addView(spacer(activity, 8));
             root.addView(buildWarningCard(activity, analysis), matchWrap());
+        }
+
+        SecurityScanReport scan = analysis.securityScan;
+        // HIGH always gets a card when this dialog is shown; MEDIUM only in
+        // ALWAYS mode (WHEN_SIGNATURE_DIFFERS adds HIGH only - see shouldShow).
+        boolean showScanCard = scan != null
+                && (scan.level == SecurityScanReport.Level.HIGH
+                || (scan.level == SecurityScanReport.Level.MEDIUM
+                && InstallerConfig.INFO_MODE_ALWAYS.equals(
+                        InstallerConfig.getInstallInfoMode(activity))));
+        if (showScanCard) {
+            // The different-signer warning card above already explains that
+            // reason, so the scan card omits the duplicate line for it.
+            View scanCard = buildScanCard(activity, scan, analysis.isDifferentSigner());
+            if (scanCard != null) {
+                root.addView(spacer(activity, 8));
+                root.addView(scanCard, matchWrap());
+            }
         }
 
         root.addView(spacer(activity, 8));
@@ -404,6 +425,81 @@ public final class InstallInfoDialog {
                             (analysis.installed ? "\nInstalled SHA-256: " + analysis.installedChecksum : "");
                     CopyUtil.copyToClipboard(activity, textToCopy);
                 }));
+    }
+
+    private static boolean isHighRiskScan(ApkInstallAnalysis analysis) {
+        return analysis.securityScan != null
+                && analysis.securityScan.level == SecurityScanReport.Level.HIGH;
+    }
+
+    private static View buildScanCard(Context activity, SecurityScanReport scan,
+                                      boolean omitDifferentSigner) {
+        List<String> lines = new ArrayList<>();
+        for (SecurityScanReport.Reason reason : scan.reasons) {
+            if (omitDifferentSigner
+                    && reason.code == SecurityScanReport.ReasonCode.DIFFERENT_SIGNER) {
+                continue;
+            }
+            lines.add(scanReasonText(activity, reason));
+        }
+        // Nothing left to say (e.g. the only reason was the different signer
+        // already covered by the warning card): a title-only card adds noise.
+        if (lines.isEmpty()) return null;
+
+        LinearLayout content = new LinearLayout(activity);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(activity, 16), dp(activity, 8), dp(activity, 16), dp(activity, 8));
+
+        TextView title = new TextView(activity);
+        title.setText(scan.level == SecurityScanReport.Level.HIGH
+                ? R.string.install_security_scan_high_title
+                : R.string.install_security_scan);
+        title.setTextColor(errorColor(activity));
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextSize(13f);
+        AppFont.applyTo(title);
+        content.addView(title, matchWrap());
+
+        for (String lineText : lines) {
+            TextView line = new TextView(activity);
+            line.setText("• " + lineText);
+            line.setTextColor(errorColor(activity));
+            line.setTextSize(12f);
+            AppFont.applyTo(line);
+            content.addView(line, matchWrap());
+        }
+
+        MaterialCardView card = new MaterialCardView(activity);
+        card.addView(content);
+        return card;
+    }
+
+    private static String scanReasonText(Context activity, SecurityScanReport.Reason reason) {
+        switch (reason.code) {
+            case UNSIGNED:
+                return activity.getString(R.string.install_security_scan_unsigned);
+            case INVALID_SIGNATURE:
+                return activity.getString(R.string.install_security_scan_invalid);
+            case UNVERIFIED_SIGNATURE:
+                return activity.getString(R.string.install_security_scan_unverified);
+            case DIFFERENT_SIGNER:
+                return activity.getString(R.string.install_security_scan_different_signer);
+            case DEBUG_CERT:
+                return activity.getString(R.string.install_security_scan_debug_cert);
+            case V1_ONLY:
+                return activity.getString(R.string.install_security_scan_v1_only);
+            case PACKER:
+                return activity.getString(R.string.install_security_scan_packer,
+                        TextUtils.join(", ", reason.names));
+            case HIGH_PERMISSIONS:
+                return activity.getResources().getQuantityString(
+                        R.plurals.install_security_scan_high_perms, reason.count, reason.count);
+            case MEDIUM_PERMISSIONS:
+                return activity.getResources().getQuantityString(
+                        R.plurals.install_security_scan_med_perms, reason.count, reason.count);
+            default:
+                return "";
+        }
     }
 
     private static View buildWarningCard(Context activity, ApkInstallAnalysis analysis) {

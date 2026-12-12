@@ -206,6 +206,20 @@ No new screen: #244's RecycleBin self-nesting guard, mpio deep delete,
 SizeFilter and batch-rename order fixes change existing surfaces only; its
 Dhizuku and step-up commits were exact duplicates of merged main commits.
 
+### PR review intake — #245–#247 (2026-12-12)
+
+#245 (deep-opt validator strictness) and #247 (unit-test CI on PRs) add no
+UI. #246 (pre-install security scan) merged after repair: scoring
+rebalanced so verified same-signer updates cannot go HIGH on
+packer+permissions alone and HIGH requires a signer component, warnings
+localized as reason codes rendered via `R.string`/plurals (en/zh), scan
+aggregated over all splits, debug-cert/v1-only signals added. Evidence in
+[PR_REVIEW_2026-12-12_PR246.md](PR_REVIEW_2026-12-12_PR246.md).
+
+| Wave | Incoming scope (landed features; adoption pending) | Adoption / restoration gate |
+| --- | --- | --- |
+| C | #246 security-scan card inside the existing InstallInfo sheet (HIGH always when shown, MEDIUM in ALWAYS mode, different-signer line deduped against the warning card) | Card contrast (error token on `MaterialCardView`) in light/dark/black + packs, large-font/short-window scroll bounds of the sheet, TalkBack semantics for reason lines, recreation with dialog open, zh rendering; instrumented matrix in `InstallInfoDialogsInstrumentedTest` (class currently times out in this emulator environment identically on main — see review doc) |
+
 ## 4. Verification per slice
 
 Choose the smallest evidence path that checks the changed behavior and its boundary.
