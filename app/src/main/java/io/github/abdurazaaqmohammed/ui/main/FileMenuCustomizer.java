@@ -22,7 +22,6 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -82,8 +81,10 @@ public final class FileMenuCustomizer {
                                   @NonNull RecyclerView.ViewHolder to) {
                 int a = from.getBindingAdapterPosition();
                 int b = to.getBindingAdapterPosition();
-                if (a < 0 || b < 0) return false;
-                Collections.swap(items, a, b);
+                if (a < 0 || b < 0 || a >= items.size() || b >= items.size()) return false;
+                // Shift elements sequentially instead of pair-swapping so multi-index
+                // drags in the 2-column grid match adapter.notifyItemMoved(a, b).
+                items.add(b, items.remove(a));
                 adapter.notifyItemMoved(a, b);
                 return true;
             }
