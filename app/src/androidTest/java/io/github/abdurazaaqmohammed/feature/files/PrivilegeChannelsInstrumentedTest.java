@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.TextView;
 
 import androidx.preference.PreferenceManager;
 import androidx.test.filters.SdkSuppress;
@@ -32,13 +33,16 @@ import io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs;
 /**
  * The three privilege-channel cards on the settings Root page: switch-off
  * collapses everything below, switch-on reveals the status line, grant
- * button and per-channel features. The switches are probe-gated with full
- * rollback: on a device without a working su / Dhizuku / Shizuku server the
- * switch springs back OFF, locks closed (disabled) and the pref is written
- * off, so the card collapses — the switch simply cannot stay on for a
- * channel the probe has confirmed unusable. Self-healing stays: when the
- * environment recovers, the greyed switch re-enables and the user flips it
- * on again.
+ * button and per-channel features. Preference is user intent, availability
+ * is current state, shown separately: rendering a displayed Settings screen
+ * must NEVER persist a channel preference off (or flip its switch off)
+ * because a backend is currently unavailable — the switch stays checked
+ * per the stored pref, the group stays expanded, and the status line shows
+ * the unavailable state while the feature controls stay disabled. Only an
+ * explicit user toggle-ON whose probe fails reverts: the switch springs
+ * back OFF, locks closed and the pref is written off. Self-healing stays:
+ * when the environment recovers, a greyed-off switch re-enables and the
+ * user flips it on again.
  */
 @SdkSuppress(minSdkVersion = 30)
 public class PrivilegeChannelsInstrumentedTest {
@@ -134,6 +138,22 @@ public class PrivilegeChannelsInstrumentedTest {
         setSwitch(sw, false);
     }
 
+    /** Polls until the async channel probes have rendered, instead of trusting one idle wait. */
+    private void waitUntil(java.util.function.BooleanSupplier condition) throws Exception {
+        long deadline = System.currentTimeMillis() + 10_000L;
+        while (System.currentTimeMillis() < deadline) {
+            instrumentation.waitForIdleSync();
+            if (condition.getAsBoolean()) return;
+            Thread.sleep(100L);
+        }
+        instrumentation.waitForIdleSync();
+    }
+
+    private String textOf(int viewId) {
+        View v = rootPageView(viewId);
+        return v instanceof TextView ? String.valueOf(((TextView) v).getText()) : "";
+    }
+
     // ---- tests ----
 
     @Test
@@ -172,10 +192,10 @@ public class PrivilegeChannelsInstrumentedTest {
             assertNotNull(rootPageView(R.id.silentInstallToggle));
             assertTrue(rootToggle.isEnabled());
         } else {
-            // Full rollback: the switch springs back OFF and locks closed,
-            // the group collapses, and the pref is written off. When su
-            // starts working the greyed switch re-enables and the user can
-            // flip it on again (self-healing without auto-reopen).
+            // Explicit toggle-on probe failure: full rollback — the switch
+            // springs back OFF and locks closed, the group collapses, and
+            // the pref is written off. When su starts working the greyed
+            // switch re-enables and the user can flip it on again.
             instrumentation.waitForIdleSync();
             assertEquals("Switch sprang back OFF once the probe says no su",
                     false, rootToggle.isChecked());
@@ -208,8 +228,8 @@ public class PrivilegeChannelsInstrumentedTest {
             assertEquals(Boolean.TRUE, prefs().getBoolean("dhizuku_channel_enabled", false));
             assertTrue(dhizukuToggle.isEnabled());
         } else {
-            // Full rollback: spring back OFF + locked closed + group
-            // collapsed + pref written off.
+            // Explicit toggle-on probe failure: full rollback — spring
+            // back OFF + locked closed + group collapsed + pref off.
             instrumentation.waitForIdleSync();
             assertEquals("Switch sprang back OFF while Dhizuku is absent",
                     false, dhizukuToggle.isChecked());
@@ -239,8 +259,8 @@ public class PrivilegeChannelsInstrumentedTest {
             assertEquals(Boolean.TRUE, prefs().getBoolean("shizuku_channel_enabled", false));
             assertTrue(shizukuToggle.isEnabled());
         } else {
-            // Full rollback: spring back OFF + locked closed + group
-            // collapsed + pref written off.
+            // Explicit toggle-on probe failure: full rollback — spring
+            // back OFF + locked closed + group collapsed + pref off.
             instrumentation.waitForIdleSync();
             assertEquals("Switch sprang back OFF while Shizuku is not running",
                     false, shizukuToggle.isChecked());
@@ -256,12 +276,16 @@ public class PrivilegeChannelsInstrumentedTest {
     }
 
     @Test
-    public void stalePrefRollsBackOnRenderWhenProbeConfirmedUnusable() throws Exception {
+    public void stalePrefPreservedOnRenderWhenBackendUnavailable() throws Exception {
         // A pref can outlive its environment (server died while away, pref
-        // written by an older build). The render path itself must complete
-        // the rollback — switch OFF + greyed, pref written off, group
-        // collapsed — without any switch click. Probe first, then seed the
-        // stale prefs, so opening the settings page renders against a
+        // written by an older build). Rendering must NEVER persist it off:
+        // preference is user intent, availability is current state. The
+        // switch stays checked per the stored pref and interactable (so
+        // the user can turn it off), the group stays expanded, and the
+        // status line shows the unavailable state — all without any
+        // switch click. Only an explicit toggle-ON probe failure reverts
+        // (covered by the switch-on tests above). Probe first, then seed
+        // the stale prefs, so opening the settings page renders against a
         // confirmed-unusable environment.
         boolean suWorks = io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager
                 .Root.isRootAvailable(context);
@@ -279,30 +303,45 @@ public class PrivilegeChannelsInstrumentedTest {
 
         if (!suWorks) {
             MaterialSwitch rootToggle = (MaterialSwitch) rootPageView(R.id.rootChannelToggle);
-            assertFalse("Stale root pref: switch rendered OFF", rootToggle.isChecked());
-            assertFalse("Stale root pref: switch locked closed", rootToggle.isEnabled());
-            assertEquals("Stale root pref: group collapsed on render",
-                    View.GONE, rootPageView(R.id.groupRootChannel).getVisibility());
-            assertEquals("Stale root pref written off by the render",
-                    Boolean.FALSE, prefs().getBoolean("root_channel_enabled", true));
+            waitUntil(rootToggle::isChecked);
+            assertTrue("Stale root pref: switch stays checked per stored pref",
+                    rootToggle.isChecked());
+            assertTrue("Stale root pref: switch stays interactable so user can turn it off",
+                    rootToggle.isEnabled());
+            assertEquals("Stale root pref: group stays expanded on render",
+                    View.VISIBLE, rootPageView(R.id.groupRootChannel).getVisibility());
+            assertEquals("Stale root pref NOT written off by the render",
+                    Boolean.TRUE, prefs().getBoolean("root_channel_enabled", false));
+            assertTrue("Stale root pref: status shows unavailable",
+                    textOf(R.id.rootStatusTv).contains(context.getString(R.string.channel_unavailable)));
         }
         if (!dhizukuInstalled) {
             MaterialSwitch dhizukuToggle = (MaterialSwitch) rootPageView(R.id.dhizukuChannelToggle);
-            assertFalse("Stale Dhizuku pref: switch rendered OFF", dhizukuToggle.isChecked());
-            assertFalse("Stale Dhizuku pref: switch locked closed", dhizukuToggle.isEnabled());
-            assertEquals("Stale Dhizuku pref: group collapsed on render",
-                    View.GONE, rootPageView(R.id.groupDhizukuChannel).getVisibility());
-            assertEquals("Stale Dhizuku pref written off by the render",
-                    Boolean.FALSE, prefs().getBoolean("dhizuku_channel_enabled", true));
+            waitUntil(dhizukuToggle::isChecked);
+            assertTrue("Stale Dhizuku pref: switch stays checked per stored pref",
+                    dhizukuToggle.isChecked());
+            assertTrue("Stale Dhizuku pref: switch stays interactable so user can turn it off",
+                    dhizukuToggle.isEnabled());
+            assertEquals("Stale Dhizuku pref: group stays expanded on render",
+                    View.VISIBLE, rootPageView(R.id.groupDhizukuChannel).getVisibility());
+            assertEquals("Stale Dhizuku pref NOT written off by the render",
+                    Boolean.TRUE, prefs().getBoolean("dhizuku_channel_enabled", false));
+            assertTrue("Stale Dhizuku pref: status shows not installed",
+                    textOf(R.id.dhizukuStatusTv).contains(context.getString(R.string.dhizuku_not_installed)));
         }
         if (!shizukuRunning) {
             MaterialSwitch shizukuToggle = (MaterialSwitch) rootPageView(R.id.shizukuChannelToggle);
-            assertFalse("Stale Shizuku pref: switch rendered OFF", shizukuToggle.isChecked());
-            assertFalse("Stale Shizuku pref: switch locked closed", shizukuToggle.isEnabled());
-            assertEquals("Stale Shizuku pref: group collapsed on render",
-                    View.GONE, rootPageView(R.id.groupShizukuChannel).getVisibility());
-            assertEquals("Stale Shizuku pref written off by the render",
-                    Boolean.FALSE, prefs().getBoolean("shizuku_channel_enabled", true));
+            waitUntil(shizukuToggle::isChecked);
+            assertTrue("Stale Shizuku pref: switch stays checked per stored pref",
+                    shizukuToggle.isChecked());
+            assertTrue("Stale Shizuku pref: switch stays interactable so user can turn it off",
+                    shizukuToggle.isEnabled());
+            assertEquals("Stale Shizuku pref: group stays expanded on render",
+                    View.VISIBLE, rootPageView(R.id.groupShizukuChannel).getVisibility());
+            assertEquals("Stale Shizuku pref NOT written off by the render",
+                    Boolean.TRUE, prefs().getBoolean("shizuku_channel_enabled", false));
+            assertTrue("Stale Shizuku pref: status shows unavailable",
+                    textOf(R.id.shizukuStatusTv).contains(context.getString(R.string.channel_unavailable)));
         }
     }
 }

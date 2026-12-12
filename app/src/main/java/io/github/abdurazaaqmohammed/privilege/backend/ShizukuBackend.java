@@ -13,6 +13,7 @@ import io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs;
 import io.github.abdurazaaqmohammed.privilege.api.FileOpsSession;
 import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
 import io.github.abdurazaaqmohammed.privilege.internal.LegacyShellSession;
+import io.github.abdurazaaqmohammed.privilege.internal.ShizukuManager;
 import io.github.abdurazaaqmohammed.privilege.internal.ShizukuSessions;
 import io.github.abdurazaaqmohammed.privilege.spi.Capability;
 import io.github.abdurazaaqmohammed.privilege.spi.FileOpsCap;
@@ -49,7 +50,9 @@ public final class ShizukuBackend implements PrivilegeBackend, ShellCap, FileOps
     @Override
     public boolean isAvailable(Context context) {
         try {
-            return LegacyShellSession.INSTANCE.isAvailable();
+            // Through ShizukuManager so the blocking probe populates the
+            // same tri-state cache the peeks (and Settings) read.
+            return ShizukuManager.isRunning();
         } catch (Exception e) {
             return false;
         }
@@ -61,9 +64,36 @@ public final class ShizukuBackend implements PrivilegeBackend, ShellCap, FileOps
             // Channel switch first: an authorized backend the user turned
             // off must never be selected by the registry.
             if (!PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.SHIZUKU)) return false;
-            return LegacyShellSession.INSTANCE.isGranted();
+            return ShizukuManager.hasPermission();
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    /** Cached tri-state only: never pings the binder. */
+    @Override
+    public Boolean peekAvailable(Context context) {
+        return ShizukuManager.peekRunningCached();
+    }
+
+    /**
+     * Cached tri-state only: {@code TRUE} only when running and granted
+     * are both definitively cached true; {@code FALSE} when the channel
+     * is off or either peek is definitively false; otherwise unknown.
+     */
+    @Override
+    public Boolean peekAuthorized(Context context) {
+        try {
+            if (!PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.SHIZUKU)) {
+                return Boolean.FALSE;
+            }
+            Boolean running = ShizukuManager.peekRunningCached();
+            Boolean granted = ShizukuManager.peekPermissionCached();
+            if (Boolean.TRUE.equals(running) && Boolean.TRUE.equals(granted)) return Boolean.TRUE;
+            if (Boolean.FALSE.equals(running) || Boolean.FALSE.equals(granted)) return Boolean.FALSE;
+            return null;
+        } catch (Exception e) {
+            return null;
         }
     }
 

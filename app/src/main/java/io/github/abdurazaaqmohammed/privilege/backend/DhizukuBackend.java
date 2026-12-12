@@ -21,6 +21,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 
 import io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
 import io.github.abdurazaaqmohammed.privilege.spi.Capability;
 import io.github.abdurazaaqmohammed.privilege.spi.PrivilegeBackend;
@@ -56,7 +57,10 @@ public final class DhizukuBackend implements PrivilegeBackend, ShellCap {
     @Override
     public boolean isAvailable(Context context) {
         try {
-            return context != null && Dhizuku.init(context);
+            // Through PrivilegeManager.Dhizuku so the blocking probe
+            // populates the same tri-state cache the peeks (and Settings)
+            // read; throws stay unknown instead of caching false.
+            return context != null && PrivilegeManager.Dhizuku.isAvailable(context);
         } catch (Throwable t) {
             return false;
         }
@@ -68,9 +72,36 @@ public final class DhizukuBackend implements PrivilegeBackend, ShellCap {
             // Channel switch first: an authorized backend the user turned
             // off must never be selected by the registry.
             if (!PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.DHIZUKU)) return false;
-            return isAvailable(context) && Dhizuku.isPermissionGranted();
+            return PrivilegeManager.Dhizuku.isPermissionGranted(context);
         } catch (Throwable t) {
             return false;
+        }
+    }
+
+    /** Cached tri-state only: never initializes the binder. */
+    @Override
+    public Boolean peekAvailable(Context context) {
+        return PrivilegeManager.Dhizuku.peekAvailable();
+    }
+
+    /**
+     * Cached tri-state only: {@code TRUE} only when available and granted
+     * are both definitively cached true; {@code FALSE} when the channel
+     * is off or either peek is definitively false; otherwise unknown.
+     */
+    @Override
+    public Boolean peekAuthorized(Context context) {
+        try {
+            if (!PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.DHIZUKU)) {
+                return Boolean.FALSE;
+            }
+            Boolean available = PrivilegeManager.Dhizuku.peekAvailable();
+            Boolean granted = PrivilegeManager.Dhizuku.peekGranted();
+            if (Boolean.TRUE.equals(available) && Boolean.TRUE.equals(granted)) return Boolean.TRUE;
+            if (Boolean.FALSE.equals(available) || Boolean.FALSE.equals(granted)) return Boolean.FALSE;
+            return null;
+        } catch (Exception e) {
+            return null;
         }
     }
 
