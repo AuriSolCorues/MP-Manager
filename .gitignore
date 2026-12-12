@@ -65,3 +65,7 @@ release-optimization/
 .slim/worktrees.json
 # END oh-my-opencode-slim worktrees
 .slim/deepwork/
+
+# local-only audit tool (enforcement lives in StringGovernanceTest)
+tools/strings_sync.py
+__pycache__/

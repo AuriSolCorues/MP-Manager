@@ -54,8 +54,8 @@ screen-wide theme, accessibility or restoration acceptance.
 | Wave | Implemented baseline | Next / remaining scope |
 | --- | --- | --- |
 | A — common UI | Fields, scaffolds, ThemeDialogs, popup/feedback, search history, marquee motion gates; ErrorUtil dialogs (current slice) | Remaining common utilities and feedback contracts; broader overlay/accessibility review |
-| B — settings | EditorSettings, MainSettings and Dex Settings chrome; unified settings row coverage | Preference rows and remaining settings; activity-monitor integration blocked (historical §8.20) |
-| C — file/APK dialogs | Split/merge, command profiles, entry/bookmark/search/property/FTP dialogs; signing/archive managers, Open With, hardening, nine-patch and log-injection dialogs; Jiagu dump/unpack dialogs; InstallInfo comparison sheet; AppDetails dialog; SignatureInfo dialog (current slice) | Runtime review of compile-only migrations; natural-sort preview/execution, clone/signing appearance, Open With customizer/small-width and drawer gestures; Jiagu unpack message dialogs on a crafted protected APK |
+| B — settings | EditorSettings, MainSettings and Dex Settings chrome; unified settings row coverage; privilege-channel cards (§8.189–8.190) | Preference rows and remaining settings; activity-monitor integration blocked (historical §8.20) |
+| C — file/APK dialogs | Split/merge, command profiles, entry/bookmark/search/property/FTP dialogs; signing/archive managers, Open With, hardening, nine-patch and log-injection dialogs; Jiagu dump/unpack dialogs; batch-extract determinate progress dialog (§8.191); InstallInfo comparison sheet; AppDetails dialog; SignatureInfo dialog (current slice) | Runtime review of compile-only migrations; natural-sort preview/execution, clone/signing appearance, Open With customizer/small-width and drawer gestures; Jiagu unpack message dialogs on a crafted protected APK |
 | D — tools/databases | DatabaseOpen and SQLite/H2/Realm/key-value dialog/field migrations; Realm/H2/key-value app-font chrome; SQLite schema font/targets; SQLite viewer font/search/targets; SQLite query font/action targets; SetEdit dialogs and Logcat Settings dialog; StorageManager delete dialogs and page/cache chrome; PartitionDumper dialogs; Logcat page chrome; SetEdit page chrome; StorageManager auto-clear progress dialog; PartitionDumper dump/flash flows; PartitionDumper dump-confirmation picker flow; KV viewer page/dialog chrome and restoration; H2 viewer page/dialog chrome and restoration; Realm viewer page/dialog chrome and restoration; SQLite viewer page/dialog chrome and restoration; PartitionDumper flash image-picker flow (current slice) | — |
 | E — editor/dex | Rename/search/build/switcher controls, class viewer, paged-editor dialogs and save safety; flowchart export; DexTools dialogs (current slice) | Remaining TranslationMode/editor chrome; status-strip jump/EOL/charset, Smali actions, AXML/hex comparison tokens and selection/scroll restoration |
 | F — web/native/remaining | Existing shared foundations available; boot/payload inspect dialogs; FlutterTools dialogs; Frida module dialogs; Frida gadget dialog/patcher dialogs; WebPreviewUiHelper and ProjectFileExplorer dialogs; Studio import dialogs, project popup and recent-card font (current slice) | Studio page and explorer row/search chrome and broader dialog layout/restoration acceptance; native inspector toolbar, fields/actions, localization, saved path/tab/search and dialog rendering |
@@ -77,6 +77,17 @@ Explicit deferrals and boundaries:
   synthetic pack coverage does not establish real-pack palette design contrast.
 - New feature UI enters this plan when implemented. Merging a feature does not
   complete its theme migration. `agent.md` remains a separate feature roadmap.
+
+### Module split interaction
+
+[`MODULE_SPLIT_PLAN.md`](MODULE_SPLIT_PLAN.md) moves code into standalone
+modules and plugin packs. Moving code is not migration: UI that relocates into
+a module or pack does not inherit acceptance. Rebuild such screens with the
+shared components (`MpFields`, `UiButtons`, `BaseDialog`, scaffolds,
+`ThemeRegistry`), re-enter the owning wave's adoption gate, and record the
+slice as usual. The same-change adoption rule applies to pack UI from the
+change that extracts it. Cross-module UI infrastructure that stays in core
+(e.g. `ProgressManager`'s hosted dialogs) keeps its existing gates.
 
 ### PR review intake — 2026-12-11
 
@@ -225,6 +236,13 @@ library bytes and restoring preferences. Archive multi-project runtime selection
 actual picker imports and tool launches remain outside this slice.
 Accents/theme packs/system theme, large-font,
 narrow/landscape, IME, recreation, RTL and real TalkBack acceptance remain open.
+
+Earlier same-day checkpoint from the PR #238 branch (preserved in full in
+merge history/PR_REVIEW_2026-12-12_FOLLOWUP.md): privilege-channel cards,
+batch-extract determinate dialog and recycle-bin row relocation, verified by
+the author on an API 30 emulator (PrivilegeChannelsInstrumentedTest,
+BatchExtractProgressTest) at merge time; re-verified after repair fixes in
+the follow-up session. Its §8.189–8.191 history entries are retained.
 
 Keep this section to the latest implementation/verification result. Preserve older
 details in Git history instead of growing another running log.
