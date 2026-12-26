@@ -30,6 +30,16 @@
         app:tint="?attr/colorOnSurfaceVariant" />
 
     <ImageView
+        android:id="@+id/sidebarSectionHiddenBadge"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_marginEnd="@dimen/mp_space_sm"
+        android:contentDescription="@string/restore_sidebar_item"
+        android:visibility="gone"
+        android:src="@drawable/visibility_off_24px"
+        app:tint="?attr/colorPrimary" />
+
+    <ImageView
         android:id="@+id/sidebarSectionToggle"
         android:layout_width="@dimen/mp_touch_target"
         android:layout_height="@dimen/mp_touch_target"

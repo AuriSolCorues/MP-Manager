@@ -852,6 +852,7 @@ public class SidebarAdapter extends RecyclerView.Adapter<SidebarAdapter.ViewHold
             boolean headerHidden = isHidden(entry);
             holder.itemView.setAlpha(headerHidden ? 0.6f : 1f);
             holder.headerTitle.setAlpha(headerHidden ? 0.45f : 1f);
+            holder.headerHiddenBadge.setVisibility(headerHidden ? View.VISIBLE : View.GONE);
             MarqueeTextHelper.setTextPreservingMarquee(holder.headerTitle, entry.label, marqueeActive);
             holder.headerDragHandle.setVisibility(View.GONE);
             holder.headerDragHandle.setOnTouchListener(null);
@@ -996,6 +997,7 @@ public class SidebarAdapter extends RecyclerView.Adapter<SidebarAdapter.ViewHold
         final TextView headerTitle;
         final ImageView headerDragHandle;
         final ImageView headerToggle;
+        final ImageView headerHiddenBadge;
         final TextView storageName;
         final TextView storageUsedPercent;
         final TextView storageFreeSpace;
@@ -1013,6 +1015,7 @@ public class SidebarAdapter extends RecyclerView.Adapter<SidebarAdapter.ViewHold
                 MarqueeTextHelper.configure(headerTitle);
                 headerDragHandle = itemView.findViewById(R.id.sidebarSectionDragHandle);
                 headerToggle = itemView.findViewById(R.id.sidebarSectionToggle);
+                headerHiddenBadge = itemView.findViewById(R.id.sidebarSectionHiddenBadge);
                 storageName = null;
                 storageUsedPercent = null;
                 storageFreeSpace = null;
@@ -1025,6 +1028,7 @@ public class SidebarAdapter extends RecyclerView.Adapter<SidebarAdapter.ViewHold
                 headerTitle = null;
                 headerDragHandle = null;
                 headerToggle = null;
+                headerHiddenBadge = null;
                 storageName = itemView.findViewById(R.id.tvStorageName);
                 MarqueeTextHelper.configure(storageName);
                 storageUsedPercent = itemView.findViewById(R.id.tvUsedPercent);
@@ -1038,6 +1042,7 @@ public class SidebarAdapter extends RecyclerView.Adapter<SidebarAdapter.ViewHold
                 headerTitle = null;
                 headerDragHandle = null;
                 headerToggle = null;
+                headerHiddenBadge = null;
                 storageName = null;
                 storageUsedPercent = null;
                 storageFreeSpace = null;
